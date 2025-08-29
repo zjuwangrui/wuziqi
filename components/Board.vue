@@ -27,6 +27,13 @@
         <g v-for="row in size" :key="'row'+row">
           <g v-for="col in size" :key="'col'+col">
             <circle
+              v-if="preview && preview.row === row - 1 && preview.col === col - 1 && !board[row - 1][col - 1]"
+              :cx="col * cellSize"
+              :cy="row * cellSize"
+              :r="pieceRadius"
+              class="preview-piece-svg"
+            />
+            <circle
               v-if="board[row - 1][col - 1]"
               :cx="col * cellSize"
               :cy="row * cellSize"
@@ -59,6 +66,8 @@
 </template>
 
 <script setup lang="ts">
+import { ref } from 'vue';
+
 
 interface LastMove {
   row: number
@@ -78,8 +87,14 @@ const redDotRadius = 4
 const clickRadius = 14
 const size = props.size ?? 15
 const boardSize = (size + 1) * cellSize
+const preview = ref<{ row: number; col: number } | null>(null)
 
 function handleClick(row: number, col: number) {
+  if (!preview.value || preview.value.row !== row || preview.value.col !== col) {
+    preview.value = { row, col }
+    return
+  }
+  preview.value = null
   if (props.onCellClick) props.onCellClick(row, col)
 }
 
@@ -111,5 +126,11 @@ function isLastMove(row: number, col: number) {
 .red-dot-svg {
   fill: #e44;
   stroke: #c00;
+}
+.preview-piece-svg {
+  fill: none;
+  stroke: #2196f3;
+  stroke-width: 2;
+  stroke-dasharray: 4 2;
 }
 </style>
