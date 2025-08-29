@@ -3,7 +3,7 @@
     <h3>下棋记录</h3>
     <ul>
       <li v-for="(move, idx) in moves" :key="idx">
-        <span :class="move.color">{{ move.color === 'black' ? '黑棋' : '红棋' }}</span>
+        <span :class="move.color">{{ move.color === 'black' ? '黑棋' : '白棋' }}</span>
         ：({{ move.row + 1 }}, {{ move.col + 1 }})
         <span v-if="idx === moves.length - 1" class="red-dot"></span>
       </li>
@@ -22,8 +22,8 @@ const props = defineProps<{ moves: Move[] }>()
 
 <style scoped>
 .move-list {
-  margin: 16px auto;
-  width: 480px;
+  margin: 1%;
+  max-width: 30%;
   background: #fafafa;
   border-radius: 6px;
   box-shadow: 0 1px 4px #eee;

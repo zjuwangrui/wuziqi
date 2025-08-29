@@ -1,5 +1,5 @@
 <template>
-  <div class="board">
+  <div class="board" @contextmenu.prevent @mousedown.right.prevent @mousedown.middle.prevent @selectstart.prevent @dblclick.prevent>
     <svg :width="boardSize" :height="boardSize">
       <!-- 绘制网格线 -->
       <g>
@@ -56,7 +56,7 @@
               :r="clickRadius"
               fill="transparent"
               @click="handleClick(row - 1, col - 1)"
-              style="cursor:pointer;"
+              style="cursor:pointer;pointer-events: auto;"
             />
           </g>
         </g>
@@ -114,6 +114,7 @@ function isLastMove(row: number, col: number) {
   display: flex;
   align-items: center;
   justify-content: center;
+  pointer-events:none;
 }
 .piece-svg.black {
   fill: #222;
