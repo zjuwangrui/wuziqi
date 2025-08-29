@@ -4,14 +4,19 @@
       <span v-if="winner">{{ winner }}</span>
       <span v-else>{{ forbidden }}</span>
     </div>
-    <InfoBar :currentColor="currentColor" />
-    <Board
-      :size="size"
-      :board="board"
-      :lastMove="lastMove"
-      :onCellClick="handleCellClick"
-    />
-    <MoveList :moves="moves" />
+    <div class="main-row">
+      <ChatBox :currentColor="currentColor" />
+      <div class="center-col">
+        <InfoBar :currentColor="currentColor" />
+        <Board
+          :size="size"
+          :board="board"
+          :lastMove="lastMove"
+          :onCellClick="handleCellClick"
+        />
+      </div>
+      <MoveList :moves="moves" />
+    </div>
   </div>
 </template>
 
@@ -20,6 +25,7 @@ import { ref } from 'vue'
 import Board from './components/Board.vue'
 import MoveList from './components/MoveList.vue'
 import InfoBar from './components/InfoBar.vue'
+import ChatBox from './components/ChatBox.vue'
 
 interface Move {
   row: number
@@ -116,6 +122,20 @@ function checkWinAndForbidden(row: number, col: number, color: string) {
   min-height: 100vh;
   background: #f3f3f3;
   padding: 32px 0;
+}
+.main-row {
+  display: flex;
+  flex-direction: row;
+  justify-content: center;
+  align-items: flex-start;
+  gap: 16px;
+  margin-top: 24px;
+}
+.center-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
 }
 .result-bar {
   width: 480px;

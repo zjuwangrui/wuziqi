@@ -1,7 +1,7 @@
 <template>
   <div class="info-bar">
     <span>当前轮到：</span>
-    <span :class="currentColor">{{ currentColor === 'black' ? '黑棋' : '红棋' }}</span>
+    <span :class="currentColor">{{ currentColor === 'black' ? '黑棋' : '白棋' }}</span>
   </div>
 </template>
 
