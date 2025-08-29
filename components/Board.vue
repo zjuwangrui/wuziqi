@@ -1,19 +1,60 @@
 <template>
   <div class="board">
-    <div v-for="row in size" :key="row" class="board-row">
-      <div
-        v-for="col in size"
-        :key="col"
-        class="cell"
-        :class="getCellClass(row - 1, col - 1)"
-        @click="handleClick(row - 1, col - 1)"
-      >
-        <span v-if="board[row - 1][col - 1]">
-          <span :class="['piece', board[row - 1][col - 1]]"></span>
-          <span v-if="isLastMove(row - 1, col - 1)" class="red-dot"></span>
-        </span>
-      </div>
-    </div>
+    <svg :width="boardSize" :height="boardSize">
+      <!-- 绘制网格线 -->
+      <g>
+        <line
+          v-for="i in size"
+          :key="'h'+i"
+          :x1="cellSize"
+          :y1="i * cellSize"
+          :x2="size * cellSize"
+          :y2="i * cellSize"
+          stroke="#bbb"
+        />
+        <line
+          v-for="i in size"
+          :key="'v'+i"
+          :x1="i * cellSize"
+          :y1="cellSize"
+          :x2="i * cellSize"
+          :y2="size * cellSize"
+          stroke="#bbb"
+        />
+      </g>
+      <!-- 绘制棋子 -->
+      <g>
+        <g v-for="row in size" :key="'row'+row">
+          <g v-for="col in size" :key="'col'+col">
+            <circle
+              v-if="board[row - 1][col - 1]"
+              :cx="col * cellSize"
+              :cy="row * cellSize"
+              :r="pieceRadius"
+              :class="'piece-svg ' + board[row - 1][col - 1]"
+              @click="handleClick(row - 1, col - 1)"
+              style="cursor:pointer;"
+            />
+            <circle
+              v-if="isLastMove(row - 1, col - 1)"
+              :cx="col * cellSize"
+              :cy="row * cellSize"
+              :r="redDotRadius"
+              class="red-dot-svg"
+            />
+            <circle
+              v-if="!board[row - 1][col - 1]"
+              :cx="col * cellSize"
+              :cy="row * cellSize"
+              :r="clickRadius"
+              fill="transparent"
+              @click="handleClick(row - 1, col - 1)"
+              style="cursor:pointer;"
+            />
+          </g>
+        </g>
+      </g>
+    </svg>
   </div>
 </template>
 
@@ -27,18 +68,19 @@ interface LastMove {
 const props = defineProps<{
   size?: number
   board: string[][]
-  lastMove?: LastMove
+  lastMove?: LastMove | null
   onCellClick?: (row: number, col: number) => void
 }>()
 
+const cellSize = 32
+const pieceRadius = 12
+const redDotRadius = 4
+const clickRadius = 14
+const size = props.size ?? 15
+const boardSize = (size + 1) * cellSize
+
 function handleClick(row: number, col: number) {
   if (props.onCellClick) props.onCellClick(row, col)
-}
-
-function getCellClass(row: number, col: number) {
-  return {
-    'cell-active': isLastMove(row, col)
-  }
 }
 
 function isLastMove(row: number, col: number) {
@@ -48,51 +90,26 @@ function isLastMove(row: number, col: number) {
 
 <style scoped>
 .board {
-  display: flex;
-  flex-direction: column;
-  background: #f8f8f8;
-  border: 1px solid #ddd;
-  width: 480px;
+  background: linear-gradient(135deg, #c19a6b 0%, #a97c50 100%);
+  border: 1px solid #a97c50;
+  width: 512px;
+  height: 512px;
   margin: 0 auto;
-  box-shadow: 0 2px 8px #eee;
-}
-.board-row {
-  display: flex;
-}
-.cell {
-  width: 32px;
-  height: 32px;
-  border: 1px solid #e0e0e0;
+  box-shadow: 0 2px 8px #bfa27a;
   display: flex;
   align-items: center;
   justify-content: center;
-  position: relative;
-  background: #fff;
-  cursor: pointer;
 }
-.piece {
-  width: 24px;
-  height: 24px;
-  border-radius: 50%;
-  display: inline-block;
+.piece-svg.black {
+  fill: #222;
+  stroke: #111;
 }
-.piece.black {
-  background: #222;
+.piece-svg.red, .piece-svg.white {
+  fill: #fff;
+  stroke: #bbb;
 }
-.piece.red {
-  background: #e44;
-}
-.red-dot {
-  position: absolute;
-  top: 4px;
-  right: 4px;
-  width: 8px;
-  height: 8px;
-  background: red;
-  border-radius: 50%;
-  box-shadow: 0 0 2px #c00;
-}
-.cell-active {
-  box-shadow: 0 0 4px #e44;
+.red-dot-svg {
+  fill: #e44;
+  stroke: #c00;
 }
 </style>
