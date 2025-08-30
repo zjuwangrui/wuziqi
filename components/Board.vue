@@ -10,7 +10,7 @@
           :y1="i * cellSize"
           :x2="size * cellSize"
           :y2="i * cellSize"
-          stroke="#bbb"
+          stroke="#333"
         />
         <line
           v-for="i in size"
@@ -19,9 +19,22 @@
           :y1="cellSize"
           :x2="i * cellSize"
           :y2="size * cellSize"
-          stroke="#bbb"
+          stroke="#333"
         />
       </g>
+      
+      <!-- 绘制星位点（五子棋标准位置标记） -->
+      <g>
+        <circle
+          v-for="star in starPoints"
+          :key="`star-${star.row}-${star.col}`"
+          :cx="(star.col + 1) * cellSize"
+          :cy="(star.row + 1) * cellSize"
+          :r="3"
+          fill="#000"
+        />
+      </g>
+      
       <!-- 绘制棋子 -->
       <g>
         <g v-for="row in size" :key="'row'+row">
@@ -107,6 +120,15 @@ const size = props.size ?? 15
 const boardSize = (size + 1) * cellSize
 const preview = ref<{ row: number; col: number } | null>(null)
 
+// 定义五子棋标准星位点（天元和四个角星）
+const starPoints = [
+  { row: 3, col: 3 },   // 左上星位
+  { row: 3, col: 11 },  // 右上星位
+  { row: 7, col: 7 },   // 天元（中心点）
+  { row: 11, col: 3 },  // 左下星位
+  { row: 11, col: 11 }, // 右下星位
+]
+
 function handleClick(row: number, col: number) {
   if (!preview.value || preview.value.row !== row || preview.value.col !== col) {
     preview.value = { row, col }
@@ -130,7 +152,7 @@ function getMoveNumber(row: number, col: number): number {
 
 <style scoped>
 .board {
-  background: linear-gradient(135deg, #c19a6b 0%, #a97c50 100%);
+  background: #DAA06D;
   border: 1px solid #a97c50;
   width: 512px;
   height: 512px;
