@@ -62,6 +62,12 @@
         <div class="room-info">
           房间号: {{ roomId }} | 我是: {{ myColor === 'black' ? '黑棋' : '白棋' }}
         </div>
+        <div class="game-timer">
+          <span class="timer-label">游戏时间:</span>
+          <span class="timer-value" :class="{ 'game-ended': winner || forbidden }">
+            {{ displayGameTime }}
+          </span>
+        </div>
         <div class="game-status">
           <span v-if="winner || forbidden" class="game-result">
             {{ winner || forbidden }}
@@ -138,6 +144,12 @@ const winner = ref<string | null>(null)
 const forbidden = ref<string | null>(null)
 const myColor = ref<'black' | 'white' | null>(null)
 
+// 计时相关状态
+const gameStartTime = ref<number | null>(null)
+const currentGameTime = ref<number>(0)
+const gameDuration = ref<number | null>(null)
+const gameTimeInterval = ref<number | null>(null)
+
 // Socket.IO 相关
 const socket = ref<any>(null)
 
@@ -145,6 +157,73 @@ const socket = ref<any>(null)
 const shareUrl = computed(() => {
   return `${window.location.origin}/room/${roomId}`
 })
+
+// 格式化游戏时间显示
+const formatGameTime = (duration: number): string => {
+  const seconds = Math.floor(duration / 1000)
+  const minutes = Math.floor(seconds / 60)
+  const hours = Math.floor(minutes / 60)
+  
+  if (hours > 0) {
+    return `${hours}:${(minutes % 60).toString().padStart(2, '0')}:${(seconds % 60).toString().padStart(2, '0')}`
+  } else {
+    return `${minutes}:${(seconds % 60).toString().padStart(2, '0')}`
+  }
+}
+
+// 显示的游戏时间
+const displayGameTime = computed(() => {
+  if (gameDuration.value !== null) {
+    return formatGameTime(gameDuration.value)
+  } else if (currentGameTime.value > 0) {
+    return formatGameTime(currentGameTime.value)
+  }
+  return '0:00'
+})
+
+// 计时器管理函数
+const startGameTimer = (startTime?: number) => {
+  console.log('开始游戏计时', startTime ? new Date(startTime).toISOString() : '现在')
+  gameStartTime.value = startTime || Date.now()
+  gameDuration.value = null
+  
+  if (gameTimeInterval.value) {
+    clearInterval(gameTimeInterval.value)
+  }
+  
+  // 立即更新一次时间
+  if (gameStartTime.value && !winner.value && !forbidden.value) {
+    currentGameTime.value = Date.now() - gameStartTime.value
+  }
+  
+  gameTimeInterval.value = window.setInterval(() => {
+    if (gameStartTime.value && !winner.value && !forbidden.value) {
+      currentGameTime.value = Date.now() - gameStartTime.value
+      console.log('更新游戏时间:', formatGameTime(currentGameTime.value))
+    }
+  }, 1000)
+}
+
+const stopGameTimer = (finalDuration?: number) => {
+  console.log('停止游戏计时', finalDuration ? `最终时长: ${formatGameTime(finalDuration)}` : '')
+  if (gameTimeInterval.value) {
+    clearInterval(gameTimeInterval.value)
+    gameTimeInterval.value = null
+  }
+  
+  if (finalDuration !== undefined) {
+    gameDuration.value = finalDuration
+    currentGameTime.value = finalDuration
+  }
+}
+
+const resetGameTimer = () => {
+  console.log('重置游戏计时')
+  stopGameTimer()
+  gameStartTime.value = null
+  currentGameTime.value = 0
+  gameDuration.value = null
+}
 
 
 
@@ -204,9 +283,18 @@ function setupGameEventListeners() {
   })
   
   // 游戏开始事件
-  socket.value.on('game-started', () => {
-    console.log('游戏开始')
+  socket.value.on('game-started', (data: any) => {
+    console.log('游戏开始事件收到:', data)
     gameStarted.value = true
+    
+    // 无论是否有服务器时间戳，都启动计时器
+    if (data && data.gameStartTime) {
+      console.log('使用服务器时间启动计时器:', new Date(data.gameStartTime).toISOString())
+      startGameTimer(data.gameStartTime)
+    } else {
+      console.log('使用本地时间启动计时器')
+      startGameTimer()
+    }
   })
   
   // 棋步事件
@@ -215,14 +303,50 @@ function setupGameEventListeners() {
     handleRemoteMove(data.row, data.col, data.color)
     currentColor.value = data.currentColor
     lastMove.value = data.lastMove
-    if (data.winner) winner.value = data.winner
-    if (data.forbidden) forbidden.value = data.forbidden
+    
+    // 检查游戏是否结束
+    if (data.winner) {
+      winner.value = data.winner
+      if (data.gameDuration !== undefined) {
+        stopGameTimer(data.gameDuration)
+      } else {
+        stopGameTimer()
+      }
+    } else if (data.forbidden) {
+      forbidden.value = data.forbidden
+      if (data.gameDuration !== undefined) {
+        stopGameTimer(data.gameDuration)
+      } else {
+        stopGameTimer()
+      }
+    } else {
+      // 游戏继续进行，更新当前时间
+      if (data && data.gameTime) {
+        currentGameTime.value = data.gameTime
+      }
+    }
   })
   
   // 游戏重置事件
-  socket.value.on('game-reset', () => {
-    console.log('游戏重置')
+  socket.value.on('game-reset', (data: any) => {
+    console.log('游戏重置', data)
     resetGameState()
+    if (data && data.gameStartTime) {
+      gameStartTime.value = data.gameStartTime
+      currentGameTime.value = 0
+      gameDuration.value = null
+      startGameTimer(data.gameStartTime)
+    } else {
+      startGameTimer()
+    }
+  })
+  
+  // 游戏时间更新事件
+  socket.value.on('game-time-update', (data: any) => {
+    if (data && data.gameTime && !winner.value && !forbidden.value) {
+      currentGameTime.value = data.gameTime
+      console.log('收到服务器时间更新:', formatGameTime(data.gameTime))
+    }
   })
   
   // 房主离开事件
@@ -284,6 +408,8 @@ function startGame() {
     if (response.success) {
       gameStarted.value = true
       console.log('游戏开始')
+      // 立即启动本地计时器，作为备用方案
+      startGameTimer()
     } else {
       console.error('开始游戏失败:', response.error)
       error.value = response.error
@@ -351,6 +477,9 @@ function resetGameState() {
   lastMove.value = null
   winner.value = null
   forbidden.value = null
+  currentGameTime.value = 0
+  gameDuration.value = null
+  stopGameTimer()
 }
 
 function copyUrl() {
@@ -415,6 +544,9 @@ function goHome() {
 onUnmounted(() => {
   if (connectionTimeout.value) {
     clearTimeout(connectionTimeout.value)
+  }
+  if (gameTimeInterval.value) {
+    clearInterval(gameTimeInterval.value)
   }
   if (socket.value) {
     socket.value.disconnect()
@@ -637,6 +769,38 @@ onUnmounted(() => {
   color: #333;
 }
 
+.game-timer {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  background: #f8f9fa;
+  padding: 0.5rem 1rem;
+  border-radius: 8px;
+  border: 2px solid #007bff;
+}
+
+.timer-label {
+  font-weight: bold;
+  color: #495057;
+  font-size: 0.9rem;
+}
+
+.timer-value {
+  font-family: 'Courier New', monospace;
+  font-size: 1.2rem;
+  font-weight: bold;
+  color: #007bff;
+  min-width: 60px;
+  text-align: center;
+}
+
+.timer-value.game-ended {
+  color: #dc3545;
+  background: #f8d7da;
+  padding: 0.2rem 0.5rem;
+  border-radius: 4px;
+}
+
 .game-status {
   flex: 1;
   text-align: center;
@@ -700,6 +864,15 @@ onUnmounted(() => {
   .game-header {
     flex-direction: column;
     text-align: center;
+    gap: 0.8rem;
+  }
+  
+  .game-timer {
+    order: -1; /* 在移动端将计时器显示在最上方 */
+  }
+  
+  .timer-value {
+    font-size: 1.1rem;
   }
 }
 </style>

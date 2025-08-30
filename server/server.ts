@@ -55,6 +55,9 @@ interface Room {
   lastMove: LastMove | null;
   winner: string | null;
   forbidden: string | null;
+  gameStartTime: number | null;
+  gameEndTime: number | null;
+  gameDuration: number;
 }
 
 interface GameMessage {
@@ -73,6 +76,29 @@ interface WinCheckResult {
 // 存储房间信息
 const rooms = new Map<string, Room>();
 
+// 日志工具函数
+function log(message: string, data?: any) {
+  const timestamp = new Date().toISOString();
+  if (data) {
+    console.log(`[${timestamp}] ${message}`, data);
+  } else {
+    console.log(`[${timestamp}] ${message}`);
+  }
+}
+
+// 格式化游戏时间显示（毫秒转换为可读格式）
+function formatGameTime(duration: number): string {
+  const seconds = Math.floor(duration / 1000);
+  const minutes = Math.floor(seconds / 60);
+  const hours = Math.floor(minutes / 60);
+  
+  if (hours > 0) {
+    return `${hours}:${(minutes % 60).toString().padStart(2, '0')}:${(seconds % 60).toString().padStart(2, '0')}`;
+  } else {
+    return `${minutes}:${(seconds % 60).toString().padStart(2, '0')}`;
+  }
+}
+
 // 房间状态结构
 function createRoom(roomId: string, hostSocketId: string): Room {
   return {
@@ -85,16 +111,19 @@ function createRoom(roomId: string, hostSocketId: string): Room {
     currentColor: 'black',
     lastMove: null,
     winner: null,
-    forbidden: null
+    forbidden: null,
+    gameStartTime: null,
+    gameEndTime: null,
+    gameDuration: 0
   };
 }
 
 io.on('connection', (socket) => {
-  console.log('用户连接:', socket.id);
+  log('用户连接:', socket.id);
 
   // 创建房间
   socket.on('create-room', (roomId: string, callback: (result: { success: boolean; error?: string; room?: Partial<Room> }) => void) => {
-    console.log(`用户 ${socket.id} 创建房间 ${roomId}`);
+    log(`用户 ${socket.id} 创建房间 ${roomId}`);
     
     if (rooms.has(roomId)) {
       callback({ success: false, error: '房间已存在' });
@@ -122,7 +151,7 @@ io.on('connection', (socket) => {
 
   // 加入房间
   socket.on('join-room', (roomId: string, callback: (result: { success: boolean; error?: string; room?: Partial<Room> }) => void) => {
-    console.log(`用户 ${socket.id} 尝试加入房间 ${roomId}`);
+    log(`用户 ${socket.id} 尝试加入房间 ${roomId}`);
     
     const room = rooms.get(roomId);
     if (!room) {
@@ -163,7 +192,7 @@ io.on('connection', (socket) => {
 
   // 开始游戏
   socket.on('start-game', (roomId: string, callback: (result: { success: boolean; error?: string }) => void) => {
-    console.log(`房间 ${roomId} 开始游戏`);
+    log(`房间 ${roomId} 开始游戏`);
     
     const room = rooms.get(roomId);
     if (!room || room.host !== socket.id) {
@@ -172,9 +201,16 @@ io.on('connection', (socket) => {
     }
 
     room.gameStarted = true;
+    room.gameStartTime = Date.now(); // 记录游戏开始时间
+    room.gameEndTime = null;
+    room.gameDuration = 0;
+    
+    log(`房间 ${roomId} 游戏开始，开始时间: ${new Date(room.gameStartTime).toISOString()}`);
     
     // 通知房间内所有玩家游戏开始
-    io.to(roomId).emit('game-started');
+    io.to(roomId).emit('game-started', {
+      gameStartTime: room.gameStartTime
+    });
     
     callback({ success: true });
   });
@@ -188,7 +224,7 @@ io.on('connection', (socket) => {
       return;
     }
     
-    console.log(`房间 ${roomId} 玩家 ${socket.id} 下棋:`, { row, col, color });
+    log(`房间 ${roomId} 玩家 ${socket.id} 下棋:`, { row, col, color });
     
     const room = rooms.get(roomId);
     if (!room || !room.gameStarted) {
@@ -228,13 +264,34 @@ io.on('connection', (socket) => {
 
     // 检查胜负
     const result = checkWinAndForbidden(room.board, row, col, color);
+    let gameEnded = false;
+    
     if (result.winner) {
       room.winner = result.winner;
+      gameEnded = true;
     } else if (result.forbidden) {
       room.forbidden = result.forbidden;
+      // 禁手也算游戏结束
+      gameEnded = true;
     } else {
       room.currentColor = color === 'black' ? 'white' : 'black';
     }
+
+    // 如果游戏结束，计算游戏时长
+    if (gameEnded && room.gameStartTime) {
+      room.gameEndTime = Date.now();
+      room.gameDuration = room.gameEndTime - room.gameStartTime;
+      log(`房间 ${roomId} 游戏结束`, {
+        winner: room.winner,
+        forbidden: room.forbidden,
+        duration: formatGameTime(room.gameDuration),
+        startTime: new Date(room.gameStartTime).toISOString(),
+        endTime: new Date(room.gameEndTime).toISOString()
+      });
+    }
+
+    // 计算当前游戏时间（用于实时显示）
+    const currentGameTime = room.gameStartTime ? Date.now() - room.gameStartTime : 0;
 
     // 广播棋步给房间内所有玩家
     io.to(roomId).emit('move-made', {
@@ -244,7 +301,9 @@ io.on('connection', (socket) => {
       currentColor: room.currentColor,
       lastMove: room.lastMove,
       winner: room.winner,
-      forbidden: room.forbidden
+      forbidden: room.forbidden,
+      gameTime: currentGameTime,
+      gameDuration: gameEnded ? room.gameDuration : undefined
     });
 
     callback({ success: true });
@@ -252,7 +311,7 @@ io.on('connection', (socket) => {
 
   // 重置游戏
   socket.on('reset-game', (roomId: string, callback: (result: { success: boolean; error?: string }) => void) => {
-    console.log(`房间 ${roomId} 重置游戏`);
+    log(`房间 ${roomId} 重置游戏`);
     
     const room = rooms.get(roomId);
     if (!room) {
@@ -267,16 +326,23 @@ io.on('connection', (socket) => {
     room.lastMove = null;
     room.winner = null;
     room.forbidden = null;
+    room.gameStartTime = Date.now(); // 重新开始计时
+    room.gameEndTime = null;
+    room.gameDuration = 0;
+
+    log(`房间 ${roomId} 游戏重置，新的开始时间: ${new Date(room.gameStartTime).toISOString()}`);
 
     // 通知房间内所有玩家游戏重置
-    io.to(roomId).emit('game-reset');
+    io.to(roomId).emit('game-reset', {
+      gameStartTime: room.gameStartTime
+    });
     
     callback({ success: true });
   });
 
   // 断开连接
   socket.on('disconnect', () => {
-    console.log('用户断开连接:', socket.id);
+    log('用户断开连接:', socket.id);
     
     // 查找并清理该用户所在的房间
     for (const [roomId, room] of rooms.entries()) {
@@ -284,13 +350,13 @@ io.on('connection', (socket) => {
         // 房主离开，通知客人并删除房间
         socket.to(roomId).emit('host-left');
         rooms.delete(roomId);
-        console.log(`房间 ${roomId} 因房主离开而删除`);
+        log(`房间 ${roomId} 因房主离开而删除`);
       } else if (room.guest === socket.id) {
         // 客人离开，重置客人位置
         room.guest = null;
         room.gameStarted = false;
         socket.to(roomId).emit('guest-left');
-        console.log(`房间 ${roomId} 客人离开`);
+        log(`房间 ${roomId} 客人离开`);
       }
     }
   });
@@ -358,8 +424,21 @@ function checkWinAndForbidden(board: string[][], row: number, col: number, color
   return { winner: null, forbidden: null };
 }
 
+// 定时器：每秒广播当前游戏时间给正在进行的游戏房间
+setInterval(() => {
+  for (const [roomId, room] of rooms.entries()) {
+    if (room.gameStarted && room.gameStartTime && !room.winner && !room.forbidden) {
+      const currentGameTime = Date.now() - room.gameStartTime;
+      io.to(roomId).emit('game-time-update', {
+        gameTime: currentGameTime
+      });
+    }
+  }
+}, 1000); // 每秒更新一次
+
 const PORT = process.env.PORT || 3001;
 server.listen(Number(PORT), '0.0.0.0', () => {
-  console.log(`Socket.IO 服务器运行在端口 ${PORT}`);
-  console.log(`可以通过 http://10.195.220.182:${PORT} 访问`);
+  log(`Socket.IO 服务器运行在端口 ${PORT}`);
+  log(`可以通过 http://10.195.220.182:${PORT} 访问`);
+  log('计时功能已启用，游戏时长将被记录和显示');
 });
