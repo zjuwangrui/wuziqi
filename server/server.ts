@@ -271,7 +271,6 @@ io.on('connection', (socket) => {
       gameEnded = true;
     } else if (result.forbidden) {
       room.forbidden = result.forbidden;
-      // 禁手也算游戏结束
       gameEnded = true;
     } else {
       room.currentColor = color === 'black' ? 'white' : 'black';

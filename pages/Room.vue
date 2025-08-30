@@ -87,6 +87,21 @@
         <MoveList :moves="moves" />
       </div>
     </div>
+
+    <!-- 游戏结束弹窗 -->
+    <div v-if="showGameEndModal" class="modal-overlay" @click="closeGameEndDialog">
+      <div class="modal-content" @click.stop>
+        <div class="modal-header">
+          <h3>{{ gameEndTitle }}</h3>
+        </div>
+        <div class="modal-body">
+          <p class="game-end-message">{{ gameEndMessage }}</p>
+        </div>
+        <div class="modal-footer">
+          <button @click="closeGameEndDialog" class="modal-confirm-btn">确定</button>
+        </div>
+      </div>
+    </div>
   </div>
 </template>
 
@@ -149,6 +164,11 @@ const gameStartTime = ref<number | null>(null)
 const currentGameTime = ref<number>(0)
 const gameDuration = ref<number | null>(null)
 const gameTimeInterval = ref<number | null>(null)
+
+// 游戏结束弹窗状态
+const showGameEndModal = ref<boolean>(false)
+const gameEndMessage = ref<string>('')
+const gameEndTitle = ref<string>('')
 
 // Socket.IO 相关
 const socket = ref<any>(null)
@@ -223,6 +243,47 @@ const resetGameTimer = () => {
   gameStartTime.value = null
   currentGameTime.value = 0
   gameDuration.value = null
+}
+
+// 显示游戏结束弹窗
+const showGameEndDialog = (result: string, duration?: number) => {
+  let title = ''
+  let message = ''
+  
+  if (result.includes('胜利')) {
+    title = '游戏结束'
+    if (result === '黑棋胜利') {
+      message = '🎉 黑棋获胜！'
+    } else if (result === '白棋胜利') {
+      message = '🎉 白棋获胜！'
+    }
+  } else if (result.includes('禁手')) {
+    title = '禁手判负'
+    if (result === '黑棋长连禁手') {
+      message = '❌ 黑棋长连禁手，黑棋判负！'
+    } else if (result === '黑棋三三禁手') {
+      message = '❌ 黑棋三三禁手，黑棋判负！'
+    } else if (result === '黑棋四四禁手') {
+      message = '❌ 黑棋四四禁手，黑棋判负！'
+    } else {
+      message = `❌ ${result}，黑棋判负！`
+    }
+  }
+  
+  if (duration) {
+    message += `\n\n🕐 游戏时长: ${formatGameTime(duration)}`
+  }
+  
+  gameEndTitle.value = title
+  gameEndMessage.value = message
+  showGameEndModal.value = true
+}
+
+// 关闭游戏结束弹窗
+const closeGameEndDialog = () => {
+  showGameEndModal.value = false
+  gameEndTitle.value = ''
+  gameEndMessage.value = ''
 }
 
 
@@ -307,18 +368,16 @@ function setupGameEventListeners() {
     // 检查游戏是否结束
     if (data.winner) {
       winner.value = data.winner
-      if (data.gameDuration !== undefined) {
-        stopGameTimer(data.gameDuration)
-      } else {
-        stopGameTimer()
-      }
+      const finalDuration = data.gameDuration !== undefined ? data.gameDuration : currentGameTime.value
+      stopGameTimer(finalDuration)
+      // 显示胜利弹窗
+      showGameEndDialog(data.winner, finalDuration)
     } else if (data.forbidden) {
       forbidden.value = data.forbidden
-      if (data.gameDuration !== undefined) {
-        stopGameTimer(data.gameDuration)
-      } else {
-        stopGameTimer()
-      }
+      const finalDuration = data.gameDuration !== undefined ? data.gameDuration : currentGameTime.value
+      stopGameTimer(finalDuration)
+      // 显示禁手弹窗
+      showGameEndDialog(data.forbidden, finalDuration)
     } else {
       // 游戏继续进行，更新当前时间
       if (data && data.gameTime) {
@@ -873,6 +932,136 @@ onUnmounted(() => {
   
   .timer-value {
     font-size: 1.1rem;
+  }
+}
+
+/* 游戏结束弹窗样式 */
+.modal-overlay {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  background: rgba(0, 0, 0, 0.6);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 1000;
+  animation: fadeIn 0.3s ease-out;
+}
+
+.modal-content {
+  background: white;
+  border-radius: 16px;
+  padding: 0;
+  box-shadow: 0 20px 40px rgba(0, 0, 0, 0.2);
+  max-width: 400px;
+  width: 90%;
+  max-height: 80vh;
+  overflow: hidden;
+  animation: slideUp 0.3s ease-out;
+}
+
+.modal-header {
+  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+  color: white;
+  padding: 1.5rem;
+  text-align: center;
+}
+
+.modal-header h3 {
+  margin: 0;
+  font-size: 1.4rem;
+  font-weight: 600;
+}
+
+.modal-body {
+  padding: 2rem;
+  text-align: center;
+}
+
+.game-end-message {
+  font-size: 1.1rem;
+  line-height: 1.6;
+  color: #333;
+  margin: 0;
+  white-space: pre-line;
+}
+
+.modal-footer {
+  padding: 1.5rem;
+  text-align: center;
+  border-top: 1px solid #eee;
+}
+
+.modal-confirm-btn {
+  background: #667eea;
+  color: white;
+  border: none;
+  border-radius: 8px;
+  padding: 0.8rem 2rem;
+  font-size: 1rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.3s;
+  min-width: 100px;
+}
+
+.modal-confirm-btn:hover {
+  background: #5a6fd8;
+  transform: translateY(-1px);
+  box-shadow: 0 4px 12px rgba(102, 126, 234, 0.3);
+}
+
+.modal-confirm-btn:active {
+  transform: translateY(0);
+}
+
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes slideUp {
+  from {
+    transform: translateY(30px);
+    opacity: 0;
+  }
+  to {
+    transform: translateY(0);
+    opacity: 1;
+  }
+}
+
+/* 移动端弹窗适配 */
+@media (max-width: 768px) {
+  .modal-content {
+    width: 95%;
+    margin: 1rem;
+  }
+  
+  .modal-header {
+    padding: 1.2rem;
+  }
+  
+  .modal-header h3 {
+    font-size: 1.2rem;
+  }
+  
+  .modal-body {
+    padding: 1.5rem;
+  }
+  
+  .game-end-message {
+    font-size: 1rem;
+  }
+  
+  .modal-footer {
+    padding: 1.2rem;
   }
 }
 </style>
