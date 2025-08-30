@@ -8,13 +8,13 @@ const server = http.createServer(app);
 
 // 配置 CORS
 app.use(cors({
-  origin: ["http://localhost:5173", "http://127.0.0.1:5173", "http://localhost:3000"],
+  origin: ["http://localhost:5173", "http://127.0.0.1:5173", "http://localhost:3000", "http://10.195.220.182:5173"],
   credentials: true
 }));
 
 const io = socketIo(server, {
   cors: {
-    origin: ["http://localhost:5173", "http://127.0.0.1:5173", "http://localhost:3000"],
+    origin: ["http://localhost:5173", "http://127.0.0.1:5173", "http://localhost:3000", "http://10.195.220.182:5173"],
     methods: ["GET", "POST"],
     credentials: true
   }
@@ -279,6 +279,7 @@ function checkWinAndForbidden(board, row, col, color) {
 }
 
 const PORT = process.env.PORT || 3001;
-server.listen(PORT, () => {
+server.listen(PORT, '0.0.0.0', () => {
   console.log(`Socket.IO 服务器运行在端口 ${PORT}`);
+  console.log(`可以通过 http://10.195.220.182:${PORT} 访问`);
 });

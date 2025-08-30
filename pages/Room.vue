@@ -161,7 +161,7 @@ onMounted(() => {
 function initializeConnection() {
   try {
     // 连接到 Socket.IO 服务器
-    socket.value = io('http://localhost:3001')
+    socket.value = io('http://10.195.220.182:3001')
     
     // 设置连接事件监听
     socket.value.on('connect', () => {
@@ -330,16 +330,6 @@ function handleRemoteMove(row: number, col: number, color: 'black' | 'white') {
   board.value[row][col] = color
   moves.value.push({ row, col, color })
   lastMove.value = { row, col }
-  
-  // 检查胜负
-  const result = checkWinAndForbidden(row, col, color)
-  if (result.winner) {
-    winner.value = result.winner
-  } else if (result.forbidden) {
-    forbidden.value = result.forbidden
-  } else {
-    currentColor.value = currentColor.value === 'black' ? 'white' : 'black'
-  }
 }
 
 function resetGame() {
