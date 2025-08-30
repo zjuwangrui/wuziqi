@@ -76,7 +76,7 @@
       <div class="main-content">
         <div class="game-board">
           <InfoBar :currentColor="currentColor" />
-          <Board :size="size" :board="board" :lastMove="lastMove" :onCellClick="handleCellClick" />
+          <Board :size="size" :board="board" :lastMove="lastMove" :moves="moves" :onCellClick="handleCellClick" />
         </div>
         <MoveList :moves="moves" />
       </div>

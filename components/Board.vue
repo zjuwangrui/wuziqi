@@ -42,6 +42,7 @@
               @click="handleClick(row - 1, col - 1)"
               style="cursor:pointer;"
             />
+            <!-- 显示红点（最后一步）或序号（之前的步数） -->
             <circle
               v-if="isLastMove(row - 1, col - 1)"
               :cx="col * cellSize"
@@ -49,6 +50,16 @@
               :r="redDotRadius"
               class="red-dot-svg"
             />
+            <text
+              v-else-if="getMoveNumber(row - 1, col - 1) > 0"
+              :x="col * cellSize"
+              :y="row * cellSize"
+              class="move-number"
+              text-anchor="middle"
+              dominant-baseline="central"
+            >
+              {{ getMoveNumber(row - 1, col - 1) }}
+            </text>
             <circle
               v-if="!board[row - 1][col - 1]"
               :cx="col * cellSize"
@@ -74,10 +85,17 @@ interface LastMove {
   col: number
 }
 
+interface Move {
+  row: number
+  col: number
+  color: string
+}
+
 const props = defineProps<{
   size?: number
   board: string[][]
   lastMove?: LastMove | null
+  moves?: Move[]
   onCellClick?: (row: number, col: number) => void
 }>()
 
@@ -100,6 +118,13 @@ function handleClick(row: number, col: number) {
 
 function isLastMove(row: number, col: number) {
   return props.lastMove?.row === row && props.lastMove?.col === col
+}
+
+function getMoveNumber(row: number, col: number): number {
+  if (!props.moves) return 0
+  
+  const moveIndex = props.moves.findIndex(move => move.row === row && move.col === col)
+  return moveIndex >= 0 ? moveIndex + 1 : 0
 }
 </script>
 
@@ -133,5 +158,13 @@ function isLastMove(row: number, col: number) {
   stroke: #2196f3;
   stroke-width: 2;
   stroke-dasharray: 4 2;
+}
+
+.move-number {
+  font-size: 10px;
+  font-weight: bold;
+  fill: #ff0000;
+  pointer-events: none;
+  user-select: none;
 }
 </style>
