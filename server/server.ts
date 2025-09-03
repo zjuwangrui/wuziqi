@@ -44,6 +44,12 @@ interface LastMove {
   col: number;
 }
 
+interface ChatMessage {
+  color: 'black' | 'white';
+  text: string;
+  timestamp: number;
+}
+
 interface Room {
   id: string;
   host: string;
@@ -58,6 +64,7 @@ interface Room {
   gameStartTime: number | null;
   gameEndTime: number | null;
   gameDuration: number;
+  chatMessages: ChatMessage[];
 }
 
 interface GameMessage {
@@ -114,7 +121,8 @@ function createRoom(roomId: string, hostSocketId: string): Room {
     forbidden: null,
     gameStartTime: null,
     gameEndTime: null,
-    gameDuration: 0
+    gameDuration: 0,
+    chatMessages: []
   };
 }
 
@@ -335,6 +343,55 @@ io.on('connection', (socket) => {
     io.to(roomId).emit('game-reset', {
       gameStartTime: room.gameStartTime
     });
+    
+    callback({ success: true });
+  });
+
+  // 聊天消息
+  socket.on('send-chat-message', (data: { roomId: string; text: string }, callback: (result: { success: boolean; error?: string }) => void) => {
+    const { roomId, text } = data;
+    
+    if (!roomId || !text || !text.trim()) {
+      callback({ success: false, error: '参数不完整' });
+      return;
+    }
+    
+    const room = rooms.get(roomId);
+    if (!room) {
+      callback({ success: false, error: '房间不存在' });
+      return;
+    }
+
+    // 验证发送者身份
+    const isHost = room.host === socket.id;
+    const isGuest = room.guest === socket.id;
+    
+    if (!isHost && !isGuest) {
+      callback({ success: false, error: '不在房间内' });
+      return;
+    }
+
+    const senderColor: 'black' | 'white' = isHost ? 'black' : 'white';
+    
+    // 创建聊天消息
+    const chatMessage: ChatMessage = {
+      color: senderColor,
+      text: text.trim(),
+      timestamp: Date.now()
+    };
+
+    // 保存消息到房间
+    room.chatMessages.push(chatMessage);
+    
+    // 限制聊天历史数量（保留最近100条）
+    if (room.chatMessages.length > 100) {
+      room.chatMessages = room.chatMessages.slice(-100);
+    }
+
+    log(`房间 ${roomId} 聊天消息`, { color: senderColor, text: chatMessage.text });
+
+    // 广播消息给房间内所有玩家
+    io.to(roomId).emit('chat-message-received', chatMessage);
     
     callback({ success: true });
   });

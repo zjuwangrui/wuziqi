@@ -80,6 +80,12 @@
       </div>
       
       <div class="main-content">
+        <ChatBox 
+          :connected="connected && gameStarted" 
+          :myColor="myColor"
+          @sendMessage="sendChatMessage"
+          ref="chatBoxRef"
+        />
         <div class="game-board">
           <InfoBar :currentColor="currentColor" />
           <Board :size="size" :board="board" :lastMove="lastMove" :moves="moves" :onCellClick="handleCellClick" />
@@ -114,6 +120,7 @@ import { io } from 'socket.io-client'
 import Board from '../components/Board.vue'
 import MoveList from '../components/MoveList.vue'
 import InfoBar from '../components/InfoBar.vue'
+import ChatBox from '../components/ChatBox.vue'
 
 interface Move {
   row: number
@@ -169,6 +176,9 @@ const gameTimeInterval = ref<number | null>(null)
 const showGameEndModal = ref<boolean>(false)
 const gameEndMessage = ref<string>('')
 const gameEndTitle = ref<string>('')
+
+// 聊天相关
+const chatBoxRef = ref<InstanceType<typeof ChatBox> | null>(null)
 
 // Socket.IO 相关
 const socket = ref<any>(null)
@@ -421,6 +431,14 @@ function setupGameEventListeners() {
     opponentConnected.value = false
     gameStarted.value = false
   })
+
+  // 聊天消息接收事件
+  socket.value.on('chat-message-received', (message: any) => {
+    console.log('收到聊天消息:', message)
+    if (chatBoxRef.value) {
+      chatBoxRef.value.addMessage(message.color, message.text)
+    }
+  })
 }
 
 function createRoom() {
@@ -472,6 +490,24 @@ function startGame() {
     } else {
       console.error('开始游戏失败:', response.error)
       error.value = response.error
+    }
+  })
+}
+
+function sendChatMessage(text: string) {
+  if (!socket.value || !myColor.value) {
+    console.error('无法发送聊天消息：未连接或未分配颜色')
+    return
+  }
+
+  socket.value.emit('send-chat-message', {
+    roomId,
+    text
+  }, (response: any) => {
+    if (response.success) {
+      console.log('聊天消息发送成功')
+    } else {
+      console.error('发送聊天消息失败:', response.error)
     }
   })
 }
@@ -892,12 +928,16 @@ onUnmounted(() => {
 
 .main-content {
   display: flex;
-  gap: 2rem;
+  gap: 1.5rem;
   align-items: flex-start;
+  justify-content: center;
 }
 
 .game-board {
-  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1rem;
 }
 
 @media (max-width: 768px) {
@@ -918,6 +958,7 @@ onUnmounted(() => {
   
   .main-content {
     flex-direction: column;
+    gap: 1rem;
   }
   
   .game-header {
