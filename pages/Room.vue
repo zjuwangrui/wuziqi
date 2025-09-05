@@ -76,7 +76,7 @@
             当前轮次: {{ currentColor === 'black' ? '黑棋' : '白棋' }}
           </span>
         </div>
-        <button @click="resetGame" class="reset-btn">重新开始</button>
+        <button @click="goHome" class="home-btn">退出房间</button>
       </div>
       
       <div class="main-content">
@@ -614,16 +614,14 @@ function handleRemoteMove(row: number, col: number, color: 'black' | 'white') {
   lastMove.value = { row, col }
 }
 
-function resetGame() {
-  socket.value.emit('reset-game', roomId, (response: any) => {
-    if (response.success) {
-      console.log('游戏重置成功')
-      // 本地重置会通过 game-reset 事件处理
-    } else {
-      console.error('重置游戏失败:', response.error)
-      error.value = response.error
-    }
-  })
+function goHome() {
+  // 断开socket连接
+  if (socket.value) {
+    socket.value.disconnect()
+  }
+  
+  // 返回首页
+  router.push('/')
 }
 
 function resetGameState() {
@@ -689,10 +687,6 @@ function fallbackCopyText(text: string) {
   }
   
   document.body.removeChild(textArea)
-}
-
-function goHome() {
-  router.push('/')
 }
 
 // 胜负判断逻辑已移到服务器端处理
@@ -973,8 +967,8 @@ onUnmounted(() => {
   font-weight: bold;
 }
 
-.reset-btn {
-  background: #dc3545;
+.home-btn {
+  background: #6c757d;
   color: white;
   border: none;
   border-radius: 6px;
@@ -983,8 +977,8 @@ onUnmounted(() => {
   transition: background 0.3s;
 }
 
-.reset-btn:hover {
-  background: #c82333;
+.home-btn:hover {
+  background: #5a6268;
 }
 
 .main-content {
