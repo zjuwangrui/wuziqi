@@ -121,6 +121,8 @@ import Board from '../components/Board.vue'
 import MoveList from '../components/MoveList.vue'
 import InfoBar from '../components/InfoBar.vue'
 import ChatBox from '../components/ChatBox.vue'
+import { GameHistoryManager } from '../utils/gameHistory'
+import type { Move as GameMove } from '../utils/gameHistory'
 
 interface Move {
   row: number
@@ -287,6 +289,65 @@ const showGameEndDialog = (result: string, duration?: number) => {
   gameEndTitle.value = title
   gameEndMessage.value = message
   showGameEndModal.value = true
+  
+  // 保存游戏记录
+  saveGameRecord(result, duration)
+}
+
+// 保存游戏记录
+const saveGameRecord = (result: string, duration?: number) => {
+  try {
+    if (!gameStartTime.value || moves.value.length === 0) {
+      console.log('游戏记录不完整，跳过保存')
+      return
+    }
+
+    const endTime = Date.now()
+    const finalDuration = duration || (endTime - gameStartTime.value)
+    
+    // 转换moves格式
+    const gameMoves: GameMove[] = moves.value.map((move, index) => ({
+      row: move.row,
+      col: move.col,
+      color: move.color as 'black' | 'white',
+      timestamp: gameStartTime.value! + (index * 1000) // 简化的时间戳
+    }))
+
+    // 确定获胜者和禁手信息
+    let winnerResult: string | null = null
+    let forbiddenResult: string | null = null
+    
+    if (result.includes('胜利')) {
+      winnerResult = result
+    } else if (result.includes('禁手')) {
+      forbiddenResult = result
+    }
+
+    // 创建游戏记录
+    const gameRecord: import('../utils/gameHistory').GameRecord = {
+      id: generateId(),
+      name: GameHistoryManager.generateDefaultName(endTime),
+      moves: gameMoves,
+      winner: winnerResult,
+      forbidden: forbiddenResult,
+      startTime: gameStartTime.value!,
+      endTime,
+      duration: finalDuration,
+      createdAt: Date.now(),
+      updatedAt: Date.now()
+    }
+
+    GameHistoryManager.saveRecord(gameRecord)
+    
+    console.log('游戏记录已保存:', result)
+  } catch (error) {
+    console.error('保存游戏记录失败:', error)
+  }
+}
+
+// 生成简单的ID
+const generateId = (): string => {
+  return Date.now().toString(36) + Math.random().toString(36).substr(2, 5)
 }
 
 // 关闭游戏结束弹窗

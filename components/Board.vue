@@ -1,6 +1,57 @@
 <template>
   <div class="board" @contextmenu.prevent @mousedown.right.prevent @mousedown.middle.prevent @selectstart.prevent @dblclick.prevent>
     <svg :width="boardSize" :height="boardSize">
+      <!-- 绘制坐标标记 -->
+      <g v-if="showCoordinates">
+        <!-- 顶部和底部的字母坐标 (A-O) -->
+        <text
+          v-for="(letter, index) in letters.slice(0, size)"
+          :key="'top-' + letter"
+          :x="(index + 1) * cellSize"
+          :y="cellSize * 0.7"
+          class="coordinate-label"
+          text-anchor="middle"
+          dominant-baseline="central"
+        >
+          {{ letter }}
+        </text>
+        <text
+          v-for="(letter, index) in letters.slice(0, size)"
+          :key="'bottom-' + letter"
+          :x="(index + 1) * cellSize"
+          :y="(size + 1) * cellSize + cellSize * 0.3"
+          class="coordinate-label"
+          text-anchor="middle"
+          dominant-baseline="central"
+        >
+          {{ letter }}
+        </text>
+        
+        <!-- 左侧和右侧的数字坐标 (15-1) -->
+        <text
+          v-for="num in size"
+          :key="'left-' + num"
+          :x="cellSize * 0.3"
+          :y="num * cellSize"
+          class="coordinate-label"
+          text-anchor="middle"
+          dominant-baseline="central"
+        >
+          {{ size - num + 1 }}
+        </text>
+        <text
+          v-for="num in size"
+          :key="'right-' + num"
+          :x="(size + 1) * cellSize + cellSize * 0.7"
+          :y="num * cellSize"
+          class="coordinate-label"
+          text-anchor="middle"
+          dominant-baseline="central"
+        >
+          {{ size - num + 1 }}
+        </text>
+      </g>
+      
       <!-- 绘制网格线 -->
       <g>
         <line
@@ -51,7 +102,7 @@
               :cx="col * cellSize"
               :cy="row * cellSize"
               :r="pieceRadius"
-              :class="'piece-svg ' + board[row - 1][col - 1]"
+              :class="'piece-svg ' + board[row - 1][col - 1] + (isHighlightMove(row - 1, col - 1) ? ' highlight' : '')"
               @click="handleClick(row - 1, col - 1)"
               style="cursor:pointer;"
             />
@@ -110,6 +161,8 @@ const props = defineProps<{
   lastMove?: LastMove | null
   moves?: Move[]
   onCellClick?: (row: number, col: number) => void
+  showCoordinates?: boolean
+  highlightMove?: { row: number; col: number } | null
 }>()
 
 const cellSize = 32
@@ -119,6 +172,9 @@ const clickRadius = 14
 const size = props.size ?? 15
 const boardSize = (size + 1) * cellSize
 const preview = ref<{ row: number; col: number } | null>(null)
+
+// 坐标标记
+const letters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('')
 
 // 定义五子棋标准星位点（天元和四个角星）
 const starPoints = [
@@ -140,6 +196,10 @@ function handleClick(row: number, col: number) {
 
 function isLastMove(row: number, col: number) {
   return props.lastMove?.row === row && props.lastMove?.col === col
+}
+
+function isHighlightMove(row: number, col: number) {
+  return props.highlightMove?.row === row && props.highlightMove?.col === col
 }
 
 function getMoveNumber(row: number, col: number): number {
@@ -171,6 +231,10 @@ function getMoveNumber(row: number, col: number): number {
   fill: #fff;
   stroke: #bbb;
 }
+.piece-svg.highlight {
+  stroke: #00ff00;
+  stroke-width: 3;
+}
 .red-dot-svg {
   fill: #e44;
   stroke: #c00;
@@ -186,6 +250,14 @@ function getMoveNumber(row: number, col: number): number {
   font-size: 10px;
   font-weight: bold;
   fill: #ff0000;
+  pointer-events: none;
+  user-select: none;
+}
+
+.coordinate-label {
+  font-size: 12px;
+  font-weight: bold;
+  fill: #333;
   pointer-events: none;
   user-select: none;
 }

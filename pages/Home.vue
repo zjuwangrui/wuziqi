@@ -24,6 +24,20 @@
             {{ loading ? '加入中...' : '加入房间' }}
           </button>
         </div>
+
+        <div class="option-card">
+          <h3>棋局历史</h3>
+          <p>查看和回放历史棋局</p>
+          <button @click="openGameHistory" class="btn-history">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/>
+              <path d="M21 3v5h-5"/>
+              <path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/>
+              <path d="M3 21v-5h5"/>
+            </svg>
+            棋局历史
+          </button>
+        </div>
       </div>
       
       <div v-if="error" class="error-message">
@@ -69,6 +83,11 @@ function joinRoom() {
   router.push(`/room/${roomId.value.trim()}`)
 }
 
+// 打开棋局历史
+function openGameHistory() {
+  router.push('/history')
+}
+
 // 生成房间ID
 function generateRoomId(): string {
   return Math.random().toString(36).substring(2, 8).toUpperCase()
@@ -90,7 +109,7 @@ function generateRoomId(): string {
   border-radius: 16px;
   padding: 3rem;
   box-shadow: 0 20px 40px rgba(0,0,0,0.1);
-  max-width: 600px;
+  max-width: 70%;
   width: 100%;
   text-align: center;
 }
@@ -104,7 +123,7 @@ h1 {
 
 .options {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: 1fr 1fr 1fr;
   gap: 2rem;
   margin-bottom: 2rem;
 }
@@ -177,6 +196,28 @@ h1 {
 
 .btn-secondary:hover:not(:disabled) {
   background: #218838;
+  transform: translateY(-1px);
+}
+
+.btn-history {
+  width: 100%;
+  padding: 0.8rem 1.5rem;
+  border: none;
+  border-radius: 8px;
+  font-size: 1rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.3s ease;
+  background: #17a2b8;
+  color: white;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+}
+
+.btn-history:hover {
+  background: #138496;
   transform: translateY(-1px);
 }
 
