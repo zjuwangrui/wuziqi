@@ -87,10 +87,9 @@
           ref="chatBoxRef"
         />
         <div class="game-board">
-          <InfoBar :currentColor="currentColor" />
+          <InfoBar :currentColor="currentColor" :gameResult="winner || forbidden" />
           <Board :size="size" :board="board" :lastMove="lastMove" :moves="moves" :onCellClick="handleCellClick" />
         </div>
-        <MoveList :moves="moves" />
       </div>
     </div>
 
@@ -118,7 +117,6 @@ import { useRoute, useRouter } from 'vue-router'
 // @ts-ignore
 import { io } from 'socket.io-client'
 import Board from '../components/Board.vue'
-import MoveList from '../components/MoveList.vue'
 import InfoBar from '../components/InfoBar.vue'
 import ChatBox from '../components/ChatBox.vue'
 import { GameHistoryManager } from '../utils/gameHistory'
@@ -1126,6 +1124,7 @@ onUnmounted(() => {
   box-shadow: 0 20px 40px rgba(0,0,0,0.1);
   max-width: 1000px;
   margin: 2rem auto;
+  border: 1px solid rgba(0,0,0,0.05);
 }
 
 .game-header {
@@ -1140,24 +1139,24 @@ onUnmounted(() => {
 }
 
 .room-info {
-  font-weight: bold;
-  color: #333;
+  font-weight: 600;
+  color: #2c3e50;
+  padding: 0.5rem 1rem;
+  border-radius: 8px;
 }
 
 .game-timer {
   display: flex;
   align-items: center;
   gap: 0.5rem;
-  background: #f8f9fa;
   padding: 0.5rem 1rem;
-  border-radius: 8px;
-  border: 2px solid #007bff;
 }
 
 .timer-label {
   font-weight: bold;
   color: #495057;
   font-size: 0.9rem;
+  font-weight: 600;
 }
 
 .timer-value {
@@ -1179,6 +1178,10 @@ onUnmounted(() => {
 .game-status {
   flex: 1;
   text-align: center;
+  visibility: hidden;
+  padding: 0.5rem 1rem;
+  border-radius: 8px;
+  background: linear-gradient(135deg, #f8f9fa 0%, #e9ecef 100%);
 }
 
 .game-result {
@@ -1208,16 +1211,26 @@ onUnmounted(() => {
 
 .main-content {
   display: flex;
-  gap: 1.5rem;
+  gap: 2rem;
   align-items: flex-start;
   justify-content: center;
+  max-width: 900px;
+  margin: 0 auto;
+}
+
+/* 优化聊天框在新布局中的样式 */
+.main-content > :first-child {
+  min-width: 300px;
+  max-width: 350px;
 }
 
 .game-board {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 1rem;
+  gap: 1.5rem;
+  flex: 1;
+  max-width: 600px;
 }
 
 @media (max-width: 768px) {
@@ -1234,11 +1247,17 @@ onUnmounted(() => {
   .game-container {
     margin: 1rem;
     padding: 1rem;
+    max-width: calc(100vw - 2rem);
   }
   
   .main-content {
     flex-direction: column;
-    gap: 1rem;
+    gap: 1.5rem;
+    max-width: none;
+  }
+  
+  .game-board {
+    max-width: none;
   }
   
   .game-header {

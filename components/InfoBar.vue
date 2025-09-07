@@ -1,12 +1,18 @@
 <template>
   <div class="info-bar">
-    <span>当前轮到：</span>
-    <span :class="currentColor">{{ currentColor === 'black' ? '黑棋' : '白棋' }}</span>
+    <span v-if="gameResult" class="game-result-text">{{ gameResult }}</span>
+    <template v-else>
+      <span>当前轮到：</span>
+      <span :class="currentColor">{{ currentColor === 'black' ? '黑棋' : '白棋' }}</span>
+    </template>
   </div>
 </template>
 
 <script setup lang="ts">
-const props = defineProps<{ currentColor: string }>()
+const props = defineProps<{ 
+  currentColor: string
+  gameResult?: string | null
+}>()
 </script>
 
 <style scoped>
@@ -20,12 +26,21 @@ const props = defineProps<{ currentColor: string }>()
   border-radius: 6px;
   box-shadow: 0 1px 4px #eee;
 }
+
 .black {
   color: #222;
   font-weight: bold;
 }
+
 .red {
   color: #e44;
   font-weight: bold;
+}
+
+.game-result-text {
+  color: #dc3545;
+  font-weight: bold;
+  font-size: 20px;
+  text-shadow: 0 1px 2px rgba(220, 53, 69, 0.2);
 }
 </style>
