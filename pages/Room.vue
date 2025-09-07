@@ -112,7 +112,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted, onUnmounted, computed } from 'vue'
+import { ref, onMounted, onUnmounted, computed, nextTick } from 'vue'
 // @ts-ignore
 import { useRoute, useRouter } from 'vue-router'
 // @ts-ignore
@@ -513,13 +513,37 @@ function restoreRoomState(roomData: any, isHostPlayer: boolean) {
   }
   
   // 恢复聊天记录
-  if (roomData.chatMessages && chatBoxRef.value) {
-    // 先清空现有消息
-    chatBoxRef.value.clearMessages()
-    // 恢复历史消息
-    roomData.chatMessages.forEach((msg: any) => {
-      chatBoxRef.value?.addMessage(msg.color, msg.text, msg.timestamp)
+  if (roomData.chatMessages && roomData.chatMessages.length > 0) {
+    console.log('准备恢复聊天记录，消息数量:', roomData.chatMessages.length)
+    
+    // 使用 nextTick 确保 DOM 已经渲染
+    nextTick(() => {
+      if (chatBoxRef.value) {
+        console.log('ChatBox 组件已就绪，开始恢复聊天记录')
+        // 先清空现有消息
+        chatBoxRef.value.clearMessages()
+        // 恢复历史消息
+        roomData.chatMessages.forEach((msg: any, index: number) => {
+          console.log(`恢复消息 ${index}:`, msg)
+          chatBoxRef.value?.addMessage(msg.color, msg.text, msg.timestamp)
+        })
+        console.log('聊天记录恢复完成')
+      } else {
+        console.error('ChatBox 组件未就绪，无法恢复聊天记录')
+        // 如果组件还没准备好，延迟一会再试
+        setTimeout(() => {
+          if (chatBoxRef.value && roomData.chatMessages) {
+            console.log('延迟恢复聊天记录')
+            chatBoxRef.value.clearMessages()
+            roomData.chatMessages.forEach((msg: any) => {
+              chatBoxRef.value?.addMessage(msg.color, msg.text, msg.timestamp)
+            })
+          }
+        }, 500)
+      }
     })
+  } else {
+    console.log('没有聊天记录需要恢复')
   }
   
   console.log('房间状态恢复完成')
