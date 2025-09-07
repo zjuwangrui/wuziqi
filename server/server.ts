@@ -142,7 +142,7 @@ function createRoom(roomId: string, hostSocketId: string): Room {
     guestConnected: false,
     createdAt: now,
     lastActivity: now,
-    gameCompleted: false,
+    gameCompleted: false
   };
 }
 
@@ -176,6 +176,63 @@ function cleanupInactiveRooms() {
 // 更新房间活动时间
 function updateRoomActivity(room: Room) {
   room.lastActivity = Date.now();
+}
+
+// 执行悔棋操作
+function executeUndo(room: Room, roomId: string) {
+  console.log('开始执行悔棋:', { roomId, movesLength: room.moves.length });
+  
+  if (room.moves.length === 0) {
+    console.log('没有棋步可以悔棋');
+    return;
+  }
+
+  // 移除最后一步棋
+  const lastMove = room.moves.pop();
+  if (lastMove) {
+    // 清除棋盘上的棋子
+    room.board[lastMove.row][lastMove.col] = '';
+    console.log('移除棋子:', lastMove);
+  }
+
+  // 更新游戏状态
+  room.currentColor = room.currentColor === 'black' ? 'white' : 'black';
+  
+  // 更新最后一步
+  if (room.moves.length > 0) {
+    const prevMove = room.moves[room.moves.length - 1];
+    room.lastMove = { row: prevMove.row, col: prevMove.col };
+  } else {
+    room.lastMove = null;
+  }
+
+  // 重置游戏结束状态（如果有的话）
+  room.winner = null;
+  room.forbidden = null;
+  room.gameCompleted = false;
+
+  // 更新房间活动时间
+  updateRoomActivity(room);
+
+  log(`房间 ${roomId} 执行悔棋`, { 
+    movesCount: room.moves.length, 
+    currentColor: room.currentColor,
+    lastMove: room.lastMove 
+  });
+
+  const undoData = {
+    board: room.board,
+    moves: room.moves,
+    currentColor: room.currentColor,
+    lastMove: room.lastMove,
+    winner: room.winner,
+    forbidden: room.forbidden
+  };
+  
+  console.log('广播悔棋结果:', undoData);
+
+  // 广播悔棋结果给房间内所有玩家
+  io.to(roomId).emit('undo-executed', undoData);
 }
 
 // 获取房间的安全信息（不包含敏感数据）
@@ -605,6 +662,48 @@ io.on('connection', (socket) => {
     io.to(roomId).emit('chat-message-received', chatMessage);
     
     callback({ success: true });
+  });
+
+  // 悔棋请求
+  socket.on('request-undo', (data: { roomId: string; requesterId: string }) => {
+    console.log('收到悔棋请求:', data);
+    
+    const room = rooms.get(data.roomId);
+    if (!room) {
+      console.log('房间不存在:', data.roomId);
+      return;
+    }
+
+    // 验证权限
+    const isHost = room.host === socket.id;
+    const isGuest = room.guest === socket.id;
+    if (!isHost && !isGuest) {
+      console.log('权限验证失败:', { socketId: socket.id, host: room.host, guest: room.guest });
+      return;
+    }
+
+    // 验证游戏状态
+    if (!room.gameStarted || room.winner || room.forbidden) {
+      console.log('游戏状态验证失败:', { gameStarted: room.gameStarted, winner: room.winner, forbidden: room.forbidden });
+      return;
+    }
+
+    // 验证是否有棋步可悔
+    if (room.moves.length === 0) {
+      console.log('没有可悔的棋步');
+      return;
+    }
+
+    const requesterColor: 'black' | 'white' = isHost ? 'black' : 'white';
+
+    // 更新房间活动时间
+    updateRoomActivity(room);
+
+    log(`房间 ${data.roomId} 悔棋请求 ${requesterColor}`, { requesterId: socket.id });
+
+    // 直接执行悔棋
+    console.log('准备执行悔棋...');
+    executeUndo(room, data.roomId);
   });
 
   // 断开连接

@@ -80,12 +80,31 @@
       </div>
       
       <div class="main-content">
-        <ChatBox 
-          :connected="connected && gameStarted" 
-          :myColor="myColor"
-          @sendMessage="sendChatMessage"
-          ref="chatBoxRef"
-        />
+        <div class="sidebar">
+          <ChatBox 
+            :connected="connected && gameStarted" 
+            :myColor="myColor"
+            @sendMessage="sendChatMessage"
+            ref="chatBoxRef"
+          />
+          
+          <!-- 游戏控制面板 -->
+          <div class="game-controls" v-if="gameStarted">
+            <div class="control-section">
+              <h4>游戏操作</h4>
+              <button 
+                @click="requestUndo" 
+                :disabled="!canRequestUndo"
+                class="undo-btn"
+                :title="undoButtonTooltip"
+              >
+                <i class="undo-icon">↶</i>
+                悔棋
+              </button>
+            </div>
+          </div>
+        </div>
+        
         <div class="game-board">
           <InfoBar :currentColor="currentColor" :gameResult="winner || forbidden" />
           <Board :size="size" :board="board" :lastMove="lastMove" :moves="moves" :onCellClick="handleCellClick" />
@@ -142,12 +161,6 @@ interface LastMove {
   col: number
 }
 
-interface GameMessage {
-  type: 'move' | 'start' | 'reset'
-  row?: number
-  col?: number
-  color?: 'black' | 'white'
-}
 
 const route = useRoute()
 const router = useRouter()
@@ -227,6 +240,21 @@ const displayGameTime = computed(() => {
   return '0:00'
 })
 
+// 悔棋相关计算属性
+const canRequestUndo = computed(() => {
+  if (!gameStarted.value || winner.value || forbidden.value) return false
+  if (moves.value.length === 0) return false
+  return true
+})
+
+const undoButtonTooltip = computed(() => {
+  if (!gameStarted.value) return '游戏未开始'
+  if (winner.value || forbidden.value) return '游戏已结束'
+  if (moves.value.length === 0) return '没有可悔的棋步'
+  
+  return '请求悔棋'
+})
+
 // 计时器管理函数
 const startGameTimer = (startTime?: number) => {
   console.log('开始游戏计时', startTime ? new Date(startTime).toISOString() : '现在')
@@ -262,13 +290,6 @@ const stopGameTimer = (finalDuration?: number) => {
   }
 }
 
-const resetGameTimer = () => {
-  console.log('重置游戏计时')
-  stopGameTimer()
-  gameStartTime.value = null
-  currentGameTime.value = 0
-  gameDuration.value = null
-}
 
 // 通知相关函数
 const showNotification = (message: string, type: 'success' | 'error' | 'warning' | 'info' | 'chat' | 'join' | 'disconnect' | 'reconnect') => {
@@ -282,6 +303,25 @@ const showNotification = (message: string, type: 'success' | 'error' | 'warning'
 const hideNotification = () => {
   notification.value.visible = false
 }
+
+// 悔棋相关方法
+const requestUndo = () => {
+  if (!canRequestUndo.value) {
+    console.log('悔棋请求被阻止:', { gameStarted: gameStarted.value, winner: winner.value, forbidden: forbidden.value, movesLength: moves.value.length })
+    return
+  }
+  
+  console.log('发送悔棋请求:', { roomId, requesterId: socket.value?.id })
+  
+  socket.value?.emit('request-undo', {
+    roomId,
+    requesterId: socket.value.id
+  })
+  
+  showNotification('正在执行悔棋...', 'info')
+}
+
+
 
 // 显示游戏结束弹窗
 const showGameEndDialog = (result: string, duration?: number) => {
@@ -730,6 +770,23 @@ function setupGameEventListeners() {
         const senderName = message.color === 'black' ? '黑棋' : '白棋'
         showNotification(`${senderName}: ${message.text}`, 'chat')
       }
+    }
+  })
+
+  // 悔棋执行事件
+  socket.value.on('undo-executed', (data: any) => {
+    console.log('悔棋执行:', data)
+    if (data.board && data.moves && data.currentColor) {
+      board.value = data.board
+      moves.value = data.moves
+      currentColor.value = data.currentColor
+      lastMove.value = data.lastMove || null
+      
+      // 重置游戏结束状态
+      winner.value = null
+      forbidden.value = null
+      
+      showNotification('悔棋成功', 'success')
     }
   })
 }
@@ -1256,8 +1313,11 @@ onUnmounted(() => {
   margin: 0 auto;
 }
 
-/* 优化聊天框在新布局中的样式 */
-.main-content > :first-child {
+/* 侧边栏：包含聊天框和控制面板 */
+.sidebar {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
   min-width: 300px;
   max-width: 350px;
 }
@@ -1269,6 +1329,60 @@ onUnmounted(() => {
   gap: 1.5rem;
   flex: 1;
   max-width: 600px;
+}
+
+/* 游戏控制面板样式 */
+.game-controls {
+  background: white;
+  border-radius: 12px;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
+  padding: 1rem;
+}
+
+.control-section h4 {
+  margin: 0 0 1rem 0;
+  color: #2c3e50;
+  font-size: 1rem;
+  font-weight: 600;
+  text-align: center;
+  border-bottom: 1px solid #e9ecef;
+  padding-bottom: 0.5rem;
+}
+
+.undo-btn {
+  width: 100%;
+  background: linear-gradient(135deg, #ff9f43 0%, #ff6b6b 100%);
+  color: white;
+  border: none;
+  border-radius: 8px;
+  padding: 0.75rem 1rem;
+  cursor: pointer;
+  font-size: 0.9rem;
+  font-weight: 600;
+  transition: all 0.3s;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+}
+
+.undo-btn:hover:not(:disabled) {
+  background: linear-gradient(135deg, #ff8c00 0%, #ff5252 100%);
+  transform: translateY(-1px);
+  box-shadow: 0 4px 12px rgba(255, 107, 107, 0.3);
+}
+
+.undo-btn:disabled {
+  background: #cbd5e0;
+  color: #a0aec0;
+  cursor: not-allowed;
+  transform: none;
+  box-shadow: none;
+}
+
+.undo-icon {
+  font-size: 1.2rem;
+  font-weight: bold;
 }
 
 @media (max-width: 768px) {
@@ -1294,8 +1408,19 @@ onUnmounted(() => {
     max-width: none;
   }
   
+  .sidebar {
+    min-width: auto;
+    max-width: none;
+    order: 1;
+  }
+  
+  .game-controls {
+    margin-top: 0; /* 在移动端紧跟聊天框 */
+  }
+  
   .game-board {
     max-width: none;
+    order: 2; /* 确保棋盘在侧边栏之后 */
   }
   
   .game-header {
