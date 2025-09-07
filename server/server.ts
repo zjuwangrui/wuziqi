@@ -65,6 +65,12 @@ interface Room {
   gameEndTime: number | null;
   gameDuration: number;
   chatMessages: ChatMessage[];
+  // 新增字段用于跟踪连接状态
+  hostConnected: boolean;
+  guestConnected: boolean;
+  createdAt: number;
+  lastActivity: number;
+  gameCompleted: boolean; // 标记游戏是否已完成
 }
 
 interface GameMessage {
@@ -82,6 +88,14 @@ interface WinCheckResult {
 
 // 存储房间信息
 const rooms = new Map<string, Room>();
+
+// 存储socket到房间的映射，用于重连恢复
+const socketRoomMap = new Map<string, string>();
+
+// 房间清理配置
+const ROOM_CLEANUP_INTERVAL = 5 * 60 * 1000; // 5分钟检查一次
+const ROOM_INACTIVE_TIMEOUT = 30 * 60 * 1000; // 30分钟无活动则清理
+const COMPLETED_GAME_CLEANUP_TIME = 2 * 60 * 60 * 1000; // 已完成游戏2小时后清理
 
 // 日志工具函数
 function log(message: string, data?: any) {
@@ -108,6 +122,7 @@ function formatGameTime(duration: number): string {
 
 // 房间状态结构
 function createRoom(roomId: string, hostSocketId: string): Room {
+  const now = Date.now();
   return {
     id: roomId,
     host: hostSocketId,
@@ -122,18 +137,168 @@ function createRoom(roomId: string, hostSocketId: string): Room {
     gameStartTime: null,
     gameEndTime: null,
     gameDuration: 0,
-    chatMessages: []
+    chatMessages: [],
+    hostConnected: true,
+    guestConnected: false,
+    createdAt: now,
+    lastActivity: now,
+    gameCompleted: false,
   };
+}
+
+// 清理非活跃房间
+function cleanupInactiveRooms() {
+  const now = Date.now();
+  const roomsToDelete: string[] = [];
+  
+  for (const [roomId, room] of rooms.entries()) {
+    const timeSinceLastActivity = now - room.lastActivity;
+    
+    // 如果游戏已完成且超过清理时间，或者房间长时间无活动
+    if (
+      (room.gameCompleted && timeSinceLastActivity > COMPLETED_GAME_CLEANUP_TIME) ||
+      (!room.hostConnected && !room.guestConnected && timeSinceLastActivity > ROOM_INACTIVE_TIMEOUT)
+    ) {
+      roomsToDelete.push(roomId);
+    }
+  }
+  
+  for (const roomId of roomsToDelete) {
+    rooms.delete(roomId);
+    log(`清理房间 ${roomId}`);
+  }
+  
+  if (roomsToDelete.length > 0) {
+    log(`清理了 ${roomsToDelete.length} 个非活跃房间`);
+  }
+}
+
+// 更新房间活动时间
+function updateRoomActivity(room: Room) {
+  room.lastActivity = Date.now();
+}
+
+// 获取房间的安全信息（不包含敏感数据）
+function getRoomSafeInfo(room: Room, includeChat: boolean = false): any {
+  const safeRoom: any = {
+    id: room.id,
+    gameStarted: room.gameStarted,
+    board: room.board,
+    moves: room.moves,
+    currentColor: room.currentColor,
+    lastMove: room.lastMove,
+    winner: room.winner,
+    forbidden: room.forbidden,
+    gameStartTime: room.gameStartTime,
+    gameDuration: room.gameDuration,
+    gameCompleted: room.gameCompleted
+  };
+  
+  if (includeChat) {
+    safeRoom.chatMessages = room.chatMessages;
+  }
+  
+  return safeRoom;
+}
+
+// 恢复客户端连接到已存在的房间
+function reconnectToRoom(socket: any, roomId: string): { success: boolean; error?: string; room?: any; isHost?: boolean } {
+  const room = rooms.get(roomId);
+  
+  if (!room) {
+    return { success: false, error: '房间不存在' };
+  }
+  
+  // 检查是否是房主重连
+  if (room.host === socket.id) {
+    room.hostConnected = true;
+    socket.join(roomId);
+    socketRoomMap.set(socket.id, roomId);
+    updateRoomActivity(room);
+    
+    log(`房主 ${socket.id} 重连到房间 ${roomId}`);
+    
+    // 通知客人房主已重连
+    if (room.guest && room.guestConnected) {
+      socket.to(roomId).emit('player-reconnected', { color: 'black' });
+    }
+    
+    return { 
+      success: true, 
+      room: getRoomSafeInfo(room, true), // 包含聊天记录
+      isHost: true 
+    };
+  }
+  
+  // 检查是否是客人重连
+  if (room.guest === socket.id) {
+    room.guestConnected = true;
+    socket.join(roomId);
+    socketRoomMap.set(socket.id, roomId);
+    updateRoomActivity(room);
+    
+    log(`客人 ${socket.id} 重连到房间 ${roomId}`);
+    
+    // 通知房主客人已重连
+    if (room.hostConnected) {
+      socket.to(roomId).emit('player-reconnected', { color: 'white' });
+    }
+    
+    return { 
+      success: true, 
+      room: getRoomSafeInfo(room, true), // 包含聊天记录
+      isHost: false 
+    };
+  }
+  
+  return { success: false, error: '无法识别身份' };
 }
 
 io.on('connection', (socket) => {
   log('用户连接:', socket.id);
 
+  // 尝试重连到已存在的房间
+  socket.on('reconnect-to-room', (roomId: string, callback: (result: { success: boolean; error?: string; room?: any; isHost?: boolean }) => void) => {
+    log(`用户 ${socket.id} 尝试重连到房间 ${roomId}`);
+    
+    const result = reconnectToRoom(socket, roomId);
+    callback(result);
+  });
+
   // 创建房间
-  socket.on('create-room', (roomId: string, callback: (result: { success: boolean; error?: string; room?: Partial<Room> }) => void) => {
+  socket.on('create-room', (roomId: string, callback: (result: { success: boolean; error?: string; room?: any }) => void) => {
     log(`用户 ${socket.id} 创建房间 ${roomId}`);
     
-    if (rooms.has(roomId)) {
+    const existingRoom = rooms.get(roomId);
+    if (existingRoom) {
+      // 房间已存在，检查是否是房主重连
+      if (existingRoom.host === socket.id) {
+        const result = reconnectToRoom(socket, roomId);
+        if (result.success) {
+          callback({ success: true, room: result.room });
+          return;
+        }
+      } 
+      // 检查原房主是否已经离线且可以被替换
+      else if (!existingRoom.hostConnected || !existingRoom.host) {
+        // 原房主已离线，允许新用户接管房间
+        existingRoom.host = socket.id;
+        existingRoom.hostConnected = true;
+        socket.join(roomId);
+        socketRoomMap.set(socket.id, roomId);
+        updateRoomActivity(existingRoom);
+        
+        log(`用户 ${socket.id} 接管房间 ${roomId}（原房主已离线）`);
+        
+        // 通知客人新房主已连接
+        if (existingRoom.guest && existingRoom.guestConnected) {
+          socket.to(roomId).emit('host-reconnected', { newHost: true });
+        }
+        
+        callback({ success: true, room: getRoomSafeInfo(existingRoom, true) });
+        return;
+      }
+      
       callback({ success: false, error: '房间已存在' });
       return;
     }
@@ -141,24 +306,13 @@ io.on('connection', (socket) => {
     const room: Room = createRoom(roomId, socket.id);
     rooms.set(roomId, room);
     socket.join(roomId);
+    socketRoomMap.set(socket.id, roomId);
     
-    // 返回房间信息但不包含敏感的socket ID
-    const safeRoom: Partial<Room> = {
-      id: room.id,
-      gameStarted: room.gameStarted,
-      board: room.board,
-      moves: room.moves,
-      currentColor: room.currentColor,
-      lastMove: room.lastMove,
-      winner: room.winner,
-      forbidden: room.forbidden
-    };
-    
-    callback({ success: true, room: safeRoom });
+    callback({ success: true, room: getRoomSafeInfo(room) });
   });
 
   // 加入房间
-  socket.on('join-room', (roomId: string, callback: (result: { success: boolean; error?: string; room?: Partial<Room> }) => void) => {
+  socket.on('join-room', (roomId: string, callback: (result: { success: boolean; error?: string; room?: any; isHost?: boolean }) => void) => {
     log(`用户 ${socket.id} 尝试加入房间 ${roomId}`);
     
     const room = rooms.get(roomId);
@@ -167,35 +321,77 @@ io.on('connection', (socket) => {
       return;
     }
 
-    if (room.guest) {
-      callback({ success: false, error: '房间已满' });
-      return;
+    // 检查是否是原有玩家重连
+    if (room.guest === socket.id) {
+      const result = reconnectToRoom(socket, roomId);
+      if (result.success) {
+        callback({ success: true, room: result.room, isHost: false });
+        return;
+      }
     }
-
+    
+    // 检查是否是原房主重连（房主socket ID可能已改变）
     if (room.host === socket.id) {
-      callback({ success: false, error: '不能加入自己创建的房间' });
+      const result = reconnectToRoom(socket, roomId);
+      if (result.success) {
+        callback({ success: true, room: result.room, isHost: true });
+        return;
+      }
+    }
+
+    // 如果房间无房主，允许新用户接管房主身份
+    if (!room.host || !room.hostConnected) {
+      // 但要确保没有客人或客人同意（这里简化处理，直接接管）
+      room.host = socket.id;
+      room.hostConnected = true;
+      socket.join(roomId);
+      socketRoomMap.set(socket.id, roomId);
+      updateRoomActivity(room);
+      
+      log(`用户 ${socket.id} 成为房间 ${roomId} 的房主`);
+      
+      // 通知客人新房主已连接
+      if (room.guest && room.guestConnected) {
+        socket.to(roomId).emit('host-reconnected', { newHost: true });
+      }
+      
+      callback({ success: true, room: getRoomSafeInfo(room, true), isHost: true });
       return;
     }
 
-    room.guest = socket.id;
-    socket.join(roomId);
-    
-    // 通知房主有玩家加入
-    socket.to(roomId).emit('player-joined', socket.id);
-    
-    // 返回安全的房间信息
-    const safeRoom: Partial<Room> = {
-      id: room.id,
-      gameStarted: room.gameStarted,
-      board: room.board,
-      moves: room.moves,
-      currentColor: room.currentColor,
-      lastMove: room.lastMove,
-      winner: room.winner,
-      forbidden: room.forbidden
-    };
-    
-    callback({ success: true, room: safeRoom });
+    // 房主存在且在线，检查客人位置
+    if (room.hostConnected && room.host) {
+      // 不允许房主加入自己创建的房间
+      if (room.host === socket.id) {
+        callback({ success: false, error: '您已经是房主了' });
+        return;
+      }
+
+      // 检查客人位置是否空闲
+      if (!room.guest || !room.guestConnected) {
+        // 成为客人
+        room.guest = socket.id;
+        room.guestConnected = true;
+        socket.join(roomId);
+        socketRoomMap.set(socket.id, roomId);
+        updateRoomActivity(room);
+        
+        log(`客人 ${socket.id} 加入房间 ${roomId}`);
+        
+        // 通知房主有玩家加入
+        socket.to(roomId).emit('player-joined', socket.id);
+        
+        callback({ success: true, room: getRoomSafeInfo(room, true), isHost: false });
+        return;
+      } else {
+        // 房间已满
+        callback({ success: false, error: '房间已满' });
+        return;
+      }
+    }
+
+    // 其他情况（不应该到达这里）
+    callback({ success: false, error: '无法加入房间' });
   });
 
   // 开始游戏
@@ -212,6 +408,9 @@ io.on('connection', (socket) => {
     room.gameStartTime = Date.now(); // 记录游戏开始时间
     room.gameEndTime = null;
     room.gameDuration = 0;
+    
+    // 更新房间活动时间
+    updateRoomActivity(room);
     
     log(`房间 ${roomId} 游戏开始，开始时间: ${new Date(room.gameStartTime).toISOString()}`);
     
@@ -288,6 +487,7 @@ io.on('connection', (socket) => {
     if (gameEnded && room.gameStartTime) {
       room.gameEndTime = Date.now();
       room.gameDuration = room.gameEndTime - room.gameStartTime;
+      room.gameCompleted = true; // 标记游戏已完成
       log(`房间 ${roomId} 游戏结束`, {
         winner: room.winner,
         forbidden: room.forbidden,
@@ -296,6 +496,9 @@ io.on('connection', (socket) => {
         endTime: new Date(room.gameEndTime).toISOString()
       });
     }
+
+    // 更新房间活动时间
+    updateRoomActivity(room);
 
     // 计算当前游戏时间（用于实时显示）
     const currentGameTime = room.gameStartTime ? Date.now() - room.gameStartTime : 0;
@@ -326,7 +529,7 @@ io.on('connection', (socket) => {
       return;
     }
 
-    // 重置游戏状态
+    // 重置游戏状态，但保留聊天记录
     room.board = Array.from({ length: 15 }, () => Array(15).fill(''));
     room.moves = [];
     room.currentColor = 'black';
@@ -336,6 +539,11 @@ io.on('connection', (socket) => {
     room.gameStartTime = Date.now(); // 重新开始计时
     room.gameEndTime = null;
     room.gameDuration = 0;
+    room.gameCompleted = false; // 重置游戏完成状态
+    // 清空聊天记录，重新开始
+    room.chatMessages = [];
+    
+    updateRoomActivity(room);
 
     log(`房间 ${roomId} 游戏重置，新的开始时间: ${new Date(room.gameStartTime).toISOString()}`);
 
@@ -388,6 +596,9 @@ io.on('connection', (socket) => {
       room.chatMessages = room.chatMessages.slice(-100);
     }
 
+    // 更新房间活动时间
+    updateRoomActivity(room);
+
     log(`房间 ${roomId} 聊天消息`, { color: senderColor, text: chatMessage.text });
 
     // 广播消息给房间内所有玩家
@@ -400,19 +611,73 @@ io.on('connection', (socket) => {
   socket.on('disconnect', () => {
     log('用户断开连接:', socket.id);
     
-    // 查找并清理该用户所在的房间
-    for (const [roomId, room] of rooms.entries()) {
+    // 从socket映射中移除
+    const roomId = socketRoomMap.get(socket.id);
+    socketRoomMap.delete(socket.id);
+    
+    // 查找并更新该用户所在的房间状态
+    for (const [currentRoomId, room] of rooms.entries()) {
       if (room.host === socket.id) {
-        // 房主离开，通知客人并删除房间
-        socket.to(roomId).emit('host-left');
-        rooms.delete(roomId);
-        log(`房间 ${roomId} 因房主离开而删除`);
+        // 房主离开的处理
+        room.hostConnected = false;
+        updateRoomActivity(room);
+        
+        // 如果游戏没有开始或已经完成，重置整个房间
+        if (!room.gameStarted || room.gameCompleted) {
+          // 重置房间状态，让客人可以选择成为新房主或离开
+          room.host = '';
+          room.hostConnected = false;
+          
+          log(`房间 ${currentRoomId} 房主离线，房间重置等待新玩家`);
+          
+          // 通知客人房主已离开，房间重置
+          if (room.guest && room.guestConnected) {
+            socket.to(currentRoomId).emit('room-reset-due-to-host-left', {
+              message: '房主已离开，房间已重置。您可以重新创建或加入房间。'
+            });
+            // 给客人一些时间看到消息，然后清空客人信息
+            setTimeout(() => {
+              room.guest = null;
+              room.guestConnected = false;
+            }, 3000); // 3秒后清空
+          }
+          
+        } else {
+          // 游戏进行中，保留房主位置等待重连
+          log(`房间 ${currentRoomId} 房主离线，保留位置等待重连（游戏进行中）`);
+          
+          // 通知客人房主断线，但游戏状态保留
+          if (room.guest && room.guestConnected) {
+            socket.to(currentRoomId).emit('host-disconnected', {
+              message: '房主已断线，等待重连...'
+            });
+          }
+        }
+        
+        break;
       } else if (room.guest === socket.id) {
-        // 客人离开，重置客人位置
-        room.guest = null;
-        room.gameStarted = false;
-        socket.to(roomId).emit('guest-left');
-        log(`房间 ${roomId} 客人离开`);
+        // 客人离开的处理逻辑
+        room.guestConnected = false;
+        updateRoomActivity(room);
+        
+        // 如果游戏没有开始或已经完成，清空客人位置让新客人可以加入
+        if (!room.gameStarted || room.gameCompleted) {
+          log(`房间 ${currentRoomId} 客人离开，清空客人位置（游戏未开始或已完成）`);
+          room.guest = null;
+          // 重置游戏状态（如果游戏未开始）
+          if (!room.gameStarted) {
+            room.gameStarted = false;
+          }
+        } else {
+          log(`房间 ${currentRoomId} 客人离线，保留位置等待重连（游戏进行中）`);
+        }
+        
+        // 通知房主客人离开
+        if (room.hostConnected) {
+          socket.to(currentRoomId).emit('guest-disconnected');
+        }
+        
+        break;
       }
     }
   });
@@ -491,6 +756,11 @@ setInterval(() => {
     }
   }
 }, 1000); // 每秒更新一次
+
+// 定时清理非活跃房间
+setInterval(() => {
+  cleanupInactiveRooms();
+}, ROOM_CLEANUP_INTERVAL);
 
 const PORT = process.env.PORT || 3001;
 server.listen(Number(PORT), '0.0.0.0', () => {

@@ -63,11 +63,11 @@ function sendMsg() {
   input.value = ''
 }
 
-function addMessage(color: 'black' | 'white', text: string) {
+function addMessage(color: 'black' | 'white', text: string, timestamp?: number) {
   messages.value.push({
     color,
     text,
-    timestamp: Date.now()
+    timestamp: timestamp || Date.now()
   })
   
   // 滚动到底部
@@ -76,6 +76,11 @@ function addMessage(color: 'black' | 'white', text: string) {
       messagesContainer.value.scrollTop = messagesContainer.value.scrollHeight
     }
   })
+}
+
+// 清空聊天记录
+function clearMessages() {
+  messages.value = []
 }
 
 function formatTime(timestamp: number): string {
@@ -94,7 +99,8 @@ watch(() => messages.value.length, () => {
 
 // 暴露给父组件的方法
 defineExpose({
-  addMessage
+  addMessage,
+  clearMessages
 })
 </script>
 

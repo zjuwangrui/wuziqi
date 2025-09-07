@@ -231,7 +231,6 @@ const startGameTimer = (startTime?: number) => {
   gameTimeInterval.value = window.setInterval(() => {
     if (gameStartTime.value && !winner.value && !forbidden.value) {
       currentGameTime.value = Date.now() - gameStartTime.value
-      console.log('更新游戏时间:', formatGameTime(currentGameTime.value))
     }
   }, 1000)
 }
@@ -379,11 +378,8 @@ function initializeConnection() {
       console.log('连接到服务器成功')
       connected.value = true
       
-      if (isHost.value) {
-        createRoom()
-      } else {
-        joinRoom()
-      }
+      // 检查是否需要尝试重连
+      checkAndHandleConnection()
     })
     
     socket.value.on('disconnect', () => {
@@ -403,6 +399,130 @@ function initializeConnection() {
   } catch (err) {
     error.value = '连接失败: ' + (err instanceof Error ? err.message : '未知错误')
   }
+}
+
+// 检查并处理连接逻辑
+function checkAndHandleConnection() {
+  // 检查是否是页面刷新（重连场景）
+  const isPageRefresh = checkIfPageRefresh()
+  
+  if (isPageRefresh) {
+    console.log('检测到页面刷新，尝试重连')
+    tryReconnectToRoom()
+  } else {
+    console.log('正常连接，按原流程处理')
+    // 标记这次连接，以便后续页面刷新时能识别
+    markConnection()
+    
+    if (isHost.value) {
+      createRoom()
+    } else {
+      joinRoom()
+    }
+  }
+}
+
+// 检查是否是页面刷新
+function checkIfPageRefresh(): boolean {
+  // 使用 sessionStorage 来判断是否是同一会话中的重连
+  const roomConnectionKey = `room_connection_${roomId}`
+  const wasConnected = sessionStorage.getItem(roomConnectionKey)
+  
+  // 检查页面性能导航类型
+  const navigation = (performance as any).navigation || performance.getEntriesByType('navigation')[0]
+  const isReload = navigation && navigation.type === 'reload'
+  
+  return !!(wasConnected && isReload)
+}
+
+// 标记连接状态
+function markConnection() {
+  const roomConnectionKey = `room_connection_${roomId}`
+  sessionStorage.setItem(roomConnectionKey, Date.now().toString())
+}
+
+// 清除连接标记（在正常退出时调用）
+function clearConnectionMark() {
+  const roomConnectionKey = `room_connection_${roomId}`
+  sessionStorage.removeItem(roomConnectionKey)
+}
+
+// 尝试重连到已存在的房间
+function tryReconnectToRoom() {
+  console.log('尝试重连到房间:', roomId)
+  
+  socket.value.emit('reconnect-to-room', roomId, (response: any) => {
+    if (response.success) {
+      console.log('重连成功，恢复房间状态:', response.room)
+      
+      // 恢复游戏状态
+      restoreRoomState(response.room, response.isHost)
+      
+      // 根据isHost设置正确的颜色
+      if (response.isHost) {
+        myColor.value = 'black'
+        console.log('以房主身份重连，使用黑棋')
+      } else {
+        myColor.value = 'white' 
+        console.log('以客人身份重连，使用白棋')
+      }
+      
+      // 设置连接状态
+      opponentConnected.value = true
+      
+    } else {
+      console.log('重连失败，尝试正常加入:', response.error)
+      // 重连失败，尝试正常创建或加入房间
+      if (isHost.value) {
+        createRoom()
+      } else {
+        joinRoom()
+      }
+    }
+  })
+}
+
+// 恢复房间状态
+function restoreRoomState(roomData: any, isHostPlayer: boolean) {
+  console.log('恢复房间状态:', roomData)
+  
+  // 恢复基本游戏状态
+  gameStarted.value = roomData.gameStarted || false
+  board.value = roomData.board || Array.from({ length: size }, () => Array(size).fill(''))
+  moves.value = roomData.moves || []
+  currentColor.value = roomData.currentColor || 'black'
+  lastMove.value = roomData.lastMove || null
+  winner.value = roomData.winner || null
+  forbidden.value = roomData.forbidden || null
+  
+  // 恢复计时状态
+  if (roomData.gameStartTime) {
+    gameStartTime.value = roomData.gameStartTime
+    
+    if (roomData.gameDuration && (winner.value || forbidden.value)) {
+      // 游戏已结束，显示最终时长
+      gameDuration.value = roomData.gameDuration
+      currentGameTime.value = roomData.gameDuration
+    } else if (gameStarted.value && !winner.value && !forbidden.value) {
+      // 游戏正在进行中，恢复计时
+      const currentTime = Date.now()
+      const elapsedTime = currentTime - roomData.gameStartTime
+      currentGameTime.value = elapsedTime
+      startGameTimer(roomData.gameStartTime)
+    }
+  }
+  
+  // 恢复聊天记录
+  if (roomData.chatMessages && chatBoxRef.value) {
+    // 先清空现有消息
+    chatBoxRef.value.clearMessages()
+    // 恢复历史消息
+    roomData.chatMessages.forEach((msg: any) => {
+      chatBoxRef.value?.addMessage(msg.color, msg.text, msg.timestamp)
+    })
+  }
+  
+  console.log('房间状态恢复完成')
 }
 
 function setupGameEventListeners() {
@@ -475,7 +595,6 @@ function setupGameEventListeners() {
   socket.value.on('game-time-update', (data: any) => {
     if (data && data.gameTime && !winner.value && !forbidden.value) {
       currentGameTime.value = data.gameTime
-      console.log('收到服务器时间更新:', formatGameTime(data.gameTime))
     }
   })
   
@@ -493,6 +612,59 @@ function setupGameEventListeners() {
     gameStarted.value = false
   })
 
+  // 房主断线事件
+  socket.value.on('host-disconnected', () => {
+    console.log('房主断线')
+    // 可以显示房主断线的提示，但不清除游戏状态
+  })
+  
+  // 客人断线事件
+  socket.value.on('guest-disconnected', () => {
+    console.log('客人断线')
+    // 可以显示客人断线的提示，但不清除游戏状态
+  })
+  
+  // 房主重连事件
+  socket.value.on('host-reconnected', (data: any) => {
+    console.log('房主重连', data)
+    if (data.newHost) {
+      console.log('新房主接管房间')
+    }
+  })
+  
+  // 客人重连事件
+  socket.value.on('guest-reconnected', (data: any) => {
+    console.log('客人重连', data)
+  })
+  
+  // 玩家重连事件
+  socket.value.on('player-reconnected', (data: any) => {
+    console.log('玩家重连', data)
+    opponentConnected.value = true
+  })
+
+  // 客人断线事件  
+  socket.value.on('guest-disconnected', () => {
+    console.log('客人断线')
+    // 可以显示客人断线的提示，但不清除游戏状态
+  })
+  
+  // 房间因房主离开而重置
+  socket.value.on('room-reset-due-to-host-left', (data: any) => {
+    console.log('房间因房主离开而重置', data)
+    alert(data.message || '房主已离开，房间已重置')
+    // 返回首页
+    router.push('/')
+  })
+
+  // 玩家重连事件
+  socket.value.on('player-reconnected', (data: any) => {
+    console.log('玩家重连:', data)
+    const reconnectedColor = data.color === 'black' ? '房主' : '客人'
+    console.log(`${reconnectedColor} 重新连接`)
+    // 可以显示重连成功的提示
+  })
+
   // 聊天消息接收事件
   socket.value.on('chat-message-received', (message: any) => {
     console.log('收到聊天消息:', message)
@@ -508,6 +680,10 @@ function createRoom() {
   socket.value.emit('create-room', roomId, (response: any) => {
     if (response.success) {
       console.log('房间创建成功:', roomId)
+      if (response.room) {
+        // 如果服务器返回了房间状态，恢复它（可能是重连的情况）
+        restoreRoomState(response.room, true)
+      }
     } else {
       console.error('创建房间失败:', response.error)
       error.value = response.error
@@ -516,7 +692,7 @@ function createRoom() {
 }
 
 function joinRoom() {
-  myColor.value = 'white'
+  // 先不设置颜色，等服务器响应后根据 isHost 来决定
   
   // 设置连接超时
   connectionTimeout.value = window.setTimeout(() => {
@@ -534,6 +710,20 @@ function joinRoom() {
     if (response.success) {
       console.log('成功加入房间:', roomId)
       opponentConnected.value = true
+      
+      // 根据服务器返回的 isHost 设置颜色
+      if (response.isHost) {
+        myColor.value = 'black'  // 成为房主，使用黑棋
+        console.log('我成为了房主，使用黑棋')
+      } else {
+        myColor.value = 'white'  // 成为客人，使用白棋
+        console.log('我成为了客人，使用白棋')
+      }
+      
+      if (response.room) {
+        // 恢复房间状态
+        restoreRoomState(response.room, response.isHost || false)
+      }
     } else {
       console.error('加入房间失败:', response.error)
       error.value = response.error
@@ -615,6 +805,9 @@ function handleRemoteMove(row: number, col: number, color: 'black' | 'white') {
 }
 
 function goHome() {
+  // 清除连接标记
+  clearConnectionMark()
+  
   // 断开socket连接
   if (socket.value) {
     socket.value.disconnect()
@@ -634,6 +827,11 @@ function resetGameState() {
   currentGameTime.value = 0
   gameDuration.value = null
   stopGameTimer()
+  
+  // 清空聊天记录
+  if (chatBoxRef.value) {
+    chatBoxRef.value.clearMessages()
+  }
 }
 
 function copyUrl() {
@@ -692,6 +890,9 @@ function fallbackCopyText(text: string) {
 // 胜负判断逻辑已移到服务器端处理
 
 onUnmounted(() => {
+  // 清除连接标记
+  clearConnectionMark()
+  
   if (connectionTimeout.value) {
     clearTimeout(connectionTimeout.value)
   }
