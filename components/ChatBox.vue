@@ -21,6 +21,14 @@
     </form>
     <div v-if="tip" class="chat-tip">{{ tip }}</div>
   </div>
+
+  <!-- 悬浮消息提示 -->
+  <div v-if="floatingMessage.show" :class="['floating-message', floatingMessage.type]">
+    <div class="floating-content">
+      <i :class="floatingMessage.icon"></i>
+      <span>{{ floatingMessage.text }}</span>
+    </div>
+  </div>
 </template>
 
 <script setup lang="ts">
@@ -32,10 +40,25 @@ interface ChatMessage {
   timestamp: number
 }
 
+interface FloatingMessage {
+  show: boolean
+  text: string
+  type: 'chat' | 'disconnect' | 'reconnect' | 'join'
+  icon: string
+}
+
 const messages = ref<ChatMessage[]>([])
 const input = ref('')
 const tip = ref('')
 const messagesContainer = ref<HTMLElement>()
+
+// 悬浮消息状态
+const floatingMessage = ref<FloatingMessage>({
+  show: false,
+  text: '',
+  type: 'chat',
+  icon: ''
+})
 
 const props = defineProps<{ 
   connected: boolean
@@ -70,12 +93,51 @@ function addMessage(color: 'black' | 'white', text: string, timestamp?: number) 
     timestamp: timestamp || Date.now()
   })
   
+  // 如果不是自己发的消息，显示悬浮提示
+  if (color !== props.myColor) {
+    showFloatingMessage(`${color === 'black' ? '黑棋' : '白棋'}: ${text}`, 'chat', '💬')
+  }
+  
   // 滚动到底部
   nextTick(() => {
     if (messagesContainer.value) {
       messagesContainer.value.scrollTop = messagesContainer.value.scrollHeight
     }
   })
+}
+
+// 显示悬浮消息
+function showFloatingMessage(text: string, type: 'chat' | 'disconnect' | 'reconnect' | 'join', icon: string) {
+  floatingMessage.value = {
+    show: true,
+    text,
+    type,
+    icon
+  }
+  
+  // 3秒后自动隐藏
+  setTimeout(() => {
+    floatingMessage.value.show = false
+  }, 3000)
+}
+
+// 显示断连提示
+function showDisconnectMessage(playerType: 'black' | 'white') {
+  const playerName = playerType === 'black' ? '黑棋' : '白棋'
+  showFloatingMessage(`${playerName}玩家已断开连接`, 'disconnect', '⚠️')
+}
+
+// 显示重连提示
+function showReconnectMessage(playerType: 'black' | 'white') {
+  const playerName = playerType === 'black' ? '黑棋' : '白棋'
+  showFloatingMessage(`${playerName}玩家已重新连接`, 'reconnect', '✅')
+}
+
+// 显示玩家加入提示
+function showJoinMessage(playerType: 'black' | 'white', customMessage?: string) {
+  const playerName = playerType === 'black' ? '黑棋' : '白棋'
+  const message = customMessage || `${playerName}玩家已加入房间`
+  showFloatingMessage(message, 'join', '👋')
 }
 
 // 清空聊天记录
@@ -100,7 +162,10 @@ watch(() => messages.value.length, () => {
 // 暴露给父组件的方法
 defineExpose({
   addMessage,
-  clearMessages
+  clearMessages,
+  showDisconnectMessage,
+  showReconnectMessage,
+  showJoinMessage
 })
 </script>
 
@@ -252,5 +317,87 @@ defineExpose({
 
 .chat-messages::-webkit-scrollbar-thumb:hover {
   background: #a8a8a8;
+}
+
+/* 悬浮消息样式 */
+.floating-message {
+  position: fixed;
+  top: 20px;
+  right: 20px;
+  max-width: 300px;
+  padding: 12px 16px;
+  border-radius: 8px;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+  z-index: 1000;
+  animation: slideInRight 0.3s ease-out, fadeOut 0.3s ease-in 2.7s forwards;
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.floating-message.chat {
+  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+  color: white;
+  border-left: 4px solid #ffffff40;
+}
+
+.floating-message.disconnect {
+  background: linear-gradient(135deg, #ff6b6b 0%, #ee5a52 100%);
+  color: white;
+  border-left: 4px solid #ffffff40;
+}
+
+.floating-message.reconnect {
+  background: linear-gradient(135deg, #51cf66 0%, #40c057 100%);
+  color: white;
+  border-left: 4px solid #ffffff40;
+}
+
+.floating-message.join {
+  background: linear-gradient(135deg, #ffd93d 0%, #ff9500 100%);
+  color: white;
+  border-left: 4px solid #ffffff40;
+}
+
+.floating-content {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.floating-content i {
+  font-size: 16px;
+  flex-shrink: 0;
+}
+
+@keyframes slideInRight {
+  from {
+    transform: translateX(100%);
+    opacity: 0;
+  }
+  to {
+    transform: translateX(0);
+    opacity: 1;
+  }
+}
+
+@keyframes fadeOut {
+  from {
+    opacity: 1;
+    transform: translateX(0);
+  }
+  to {
+    opacity: 0;
+    transform: translateX(100%);
+  }
+}
+
+/* 移动端适配 */
+@media (max-width: 768px) {
+  .floating-message {
+    right: 10px;
+    top: 10px;
+    max-width: calc(100vw - 40px);
+    font-size: 13px;
+  }
 }
 </style>

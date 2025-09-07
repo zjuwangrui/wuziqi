@@ -107,6 +107,14 @@
         </div>
       </div>
     </div>
+
+    <!-- 悬浮通知 -->
+    <FloatingNotification 
+      :message="notification.message"
+      :type="notification.type"
+      :visible="notification.visible"
+      @hide="hideNotification"
+    />
   </div>
 </template>
 
@@ -119,6 +127,7 @@ import { io } from 'socket.io-client'
 import Board from '../components/Board.vue'
 import InfoBar from '../components/InfoBar.vue'
 import ChatBox from '../components/ChatBox.vue'
+import FloatingNotification from '../components/FloatingNotification.vue'
 import { GameHistoryManager } from '../utils/gameHistory'
 import type { Move as GameMove } from '../utils/gameHistory'
 
@@ -179,6 +188,13 @@ const gameEndTitle = ref<string>('')
 
 // 聊天相关
 const chatBoxRef = ref<InstanceType<typeof ChatBox> | null>(null)
+
+// 悬浮通知状态
+const notification = ref({
+  message: '',
+  type: 'info' as 'success' | 'error' | 'warning' | 'info' | 'chat' | 'join' | 'disconnect' | 'reconnect',
+  visible: false
+})
 
 // Socket.IO 相关
 const socket = ref<any>(null)
@@ -252,6 +268,19 @@ const resetGameTimer = () => {
   gameStartTime.value = null
   currentGameTime.value = 0
   gameDuration.value = null
+}
+
+// 通知相关函数
+const showNotification = (message: string, type: 'success' | 'error' | 'warning' | 'info' | 'chat' | 'join' | 'disconnect' | 'reconnect') => {
+  notification.value = {
+    message,
+    type,
+    visible: true
+  }
+}
+
+const hideNotification = () => {
+  notification.value.visible = false
 }
 
 // 显示游戏结束弹窗
@@ -554,6 +583,11 @@ function setupGameEventListeners() {
   socket.value.on('player-joined', (playerId: string) => {
     console.log('有玩家加入:', playerId)
     opponentConnected.value = true
+    
+    // 显示玩家加入提示
+    const joinedPlayerColor = isHost.value ? 'white' : 'black'
+    const joinedPlayerName = joinedPlayerColor === 'black' ? '黑棋' : '白棋'
+    showNotification(`${joinedPlayerName}玩家已加入房间`, 'join')
   })
   
   // 游戏开始事件
@@ -637,18 +671,21 @@ function setupGameEventListeners() {
   // 房主断线事件
   socket.value.on('host-disconnected', () => {
     console.log('房主断线')
-    // 可以显示房主断线的提示，但不清除游戏状态
+    // 显示房主断线的提示
+    showNotification('黑棋玩家已断开连接', 'disconnect')
   })
   
   // 客人断线事件
   socket.value.on('guest-disconnected', () => {
     console.log('客人断线')
-    // 可以显示客人断线的提示，但不清除游戏状态
+    // 显示客人断线的提示
+    showNotification('白棋玩家已断开连接', 'disconnect')
   })
   
   // 房主重连事件
   socket.value.on('host-reconnected', (data: any) => {
     console.log('房主重连', data)
+    showNotification('黑棋玩家已重新连接', 'reconnect')
     if (data.newHost) {
       console.log('新房主接管房间')
     }
@@ -657,18 +694,13 @@ function setupGameEventListeners() {
   // 客人重连事件
   socket.value.on('guest-reconnected', (data: any) => {
     console.log('客人重连', data)
+    showNotification('白棋玩家已重新连接', 'reconnect')
   })
   
   // 玩家重连事件
   socket.value.on('player-reconnected', (data: any) => {
     console.log('玩家重连', data)
     opponentConnected.value = true
-  })
-
-  // 客人断线事件  
-  socket.value.on('guest-disconnected', () => {
-    console.log('客人断线')
-    // 可以显示客人断线的提示，但不清除游戏状态
   })
   
   // 房间因房主离开而重置
@@ -692,6 +724,12 @@ function setupGameEventListeners() {
     console.log('收到聊天消息:', message)
     if (chatBoxRef.value) {
       chatBoxRef.value.addMessage(message.color, message.text)
+      
+      // 如果不是自己发的消息，显示悬浮通知
+      if (message.color !== myColor.value) {
+        const senderName = message.color === 'black' ? '黑棋' : '白棋'
+        showNotification(`${senderName}: ${message.text}`, 'chat')
+      }
     }
   })
 }
