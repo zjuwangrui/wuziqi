@@ -438,7 +438,7 @@ onMounted(() => {
 function initializeConnection() {
   try {
     // 连接到 Socket.IO 服务器
-    socket.value = io('http://10.195.220.182:3001')
+    socket.value = io('http://10.195.18.166:3001')
     
     // 设置连接事件监听
     socket.value.on('connect', () => {
