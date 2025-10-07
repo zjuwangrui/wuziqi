@@ -5,7 +5,9 @@ import cors from 'cors';
 
 const app: Application = express();
 const server = createServer(app);
-
+const base :string = 'http://10.195.89.33';
+const port :number = 5173;
+const port2 :number = 5174;
 // 配置 CORS
 app.use(cors({
   origin: [
@@ -16,6 +18,8 @@ app.use(cors({
     "http://10.195.220.182:5174",
     "http://10.195.18.166:5173",
     "http://10.195.18.166:5174",
+    base + ':' + port,
+    base + ':' + port2
   ],
   credentials: true
 }));
@@ -30,6 +34,8 @@ const io = new Server(server, {
       "http://10.195.220.182:5174",
       'http://10.195.18.166:5173',
       'http://10.195.18.166:5174',
+      base + ':' + port,
+      base + ':' + port2
     ],
     methods: ["GET", "POST"],
     credentials: true
@@ -868,6 +874,6 @@ setInterval(() => {
 const PORT = process.env.PORT || 3001;
 server.listen(Number(PORT), '0.0.0.0', () => {
   log(`Socket.IO 服务器运行在端口 ${PORT}`);
-  log(`可以通过 http://10.195.220.182:${PORT} 访问`);
+  log(`可以通过 ${base + ':' + PORT} 访问`);
   log('计时功能已启用，游戏时长将被记录和显示');
 });

@@ -170,6 +170,7 @@ const roomId = route.params.roomId as string
 const isHost = computed(() => route.query.host === 'true')
 
 // 连接状态
+const url:string = 'http://10.195.89.33:3001';//服务器网址
 const connected = ref(false)
 const opponentConnected = ref(false)
 const bothPlayersConnected = computed(() => connected.value && opponentConnected.value && gameStarted.value)
@@ -438,7 +439,7 @@ onMounted(() => {
 function initializeConnection() {
   try {
     // 连接到 Socket.IO 服务器
-    socket.value = io('http://10.195.18.166:3001')
+    socket.value = io(url)
     
     // 设置连接事件监听
     socket.value.on('connect', () => {
@@ -523,7 +524,7 @@ function tryReconnectToRoom() {
       console.log('重连成功，恢复房间状态:', response.room)
       
       // 恢复游戏状态
-      restoreRoomState(response.room, response.isHost)
+      restoreRoomState(response.room)
       
       // 根据isHost设置正确的颜色
       if (response.isHost) {
@@ -550,7 +551,7 @@ function tryReconnectToRoom() {
 }
 
 // 恢复房间状态
-function restoreRoomState(roomData: any, isHostPlayer: boolean) {
+function restoreRoomState(roomData: any) {
   console.log('恢复房间状态:', roomData)
   
   // 恢复基本游戏状态
@@ -799,7 +800,7 @@ function createRoom() {
       console.log('房间创建成功:', roomId)
       if (response.room) {
         // 如果服务器返回了房间状态，恢复它（可能是重连的情况）
-        restoreRoomState(response.room, true)
+        restoreRoomState(response.room)
       }
     } else {
       console.error('创建房间失败:', response.error)
@@ -839,7 +840,7 @@ function joinRoom() {
       
       if (response.room) {
         // 恢复房间状态
-        restoreRoomState(response.room, response.isHost || false)
+        restoreRoomState(response.room)
       }
     } else {
       console.error('加入房间失败:', response.error)
