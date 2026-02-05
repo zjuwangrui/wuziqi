@@ -170,7 +170,7 @@ const roomId = route.params.roomId as string
 const isHost = computed(() => route.query.host === 'true')
 
 // 连接状态
-const url:string = 'http://10.195.89.33:3001';//服务器网址
+const url:string = 'http://10.195.217.244:3001';//服务器网址
 const connected = ref(false)
 const opponentConnected = ref(false)
 const bothPlayersConnected = computed(() => connected.value && opponentConnected.value && gameStarted.value)

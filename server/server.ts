@@ -5,7 +5,7 @@ import cors from 'cors';
 
 const app: Application = express();
 const server = createServer(app);
-const base :string = 'http://10.195.89.33';
+const base :string = 'http://10.195.217.244';
 const port :number = 5173;
 const port2 :number = 5174;
 // 配置 CORS
